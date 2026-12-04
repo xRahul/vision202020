@@ -27,8 +27,9 @@ import `in`.rahulja.vision202020.data.sessionDataStore
 import `in`.rahulja.vision202020.domain.PauseReason
 import `in`.rahulja.vision202020.domain.SessionSnapshot
 import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.domain.TimerStateStore
+import `in`.rahulja.vision202020.domain.TimerStateStoreImpl
 import `in`.rahulja.vision202020.domain.VisionTimerEngine
-import `in`.rahulja.vision202020.domain.VisionTimerStateHolder
 import `in`.rahulja.vision202020.domain.sessionKey
 import `in`.rahulja.vision202020.overlay.OverlayManager
 import `in`.rahulja.vision202020.widget.VisionGlanceWidget
@@ -64,6 +65,7 @@ class VisionTimerService : Service() {
     private lateinit var engine: VisionTimerEngine
     private lateinit var screenReceiver: ScreenStateReceiver
     private lateinit var sessionStore: SessionStore
+    internal lateinit var timerStateStore: TimerStateStore
 
     private var currentPrefs = UserPreferences()
     private var previousStatus: TimerStatus? = null
@@ -92,6 +94,7 @@ class VisionTimerService : Service() {
         val repo = PreferencesRepositoryImpl(applicationContext.dataStore)
         sessionStore = SessionStore(applicationContext.sessionDataStore)
         engine = VisionTimerEngine(currentPrefs)
+        timerStateStore = INSTANCE_timerStateStore as TimerStateStoreImpl
         engine.onBreakCompleted = { audible ->
             if (audible) {
                 soundAlertHelper.playBreakEnded(currentPrefs.soundEnabled, currentPrefs.vibrationEnabled)
@@ -126,7 +129,7 @@ class VisionTimerService : Service() {
 
         serviceScope.launch {
             engine.state.collect { status ->
-                VisionTimerStateHolder.setState(status)
+                timerStateStore.updateStatus(status)
                 handleStateChange(status)
             }
         }
@@ -328,7 +331,7 @@ class VisionTimerService : Service() {
         engine.stop()
         // Publish Idle synchronously so widget/UI render the stopped state even though
         // the state collector is cancelled in onDestroy.
-        VisionTimerStateHolder.setState(TimerStatus.Idle)
+        timerStateStore.updateStatus(TimerStatus.Idle)
         overlayManager.dismissOverlay()
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -559,7 +562,7 @@ class VisionTimerService : Service() {
         soundAlertHelper.release()
         stopTicker()
         serviceScope.cancel()
-        VisionTimerStateHolder.setState(TimerStatus.Idle)
+        timerStateStore.updateStatus(TimerStatus.Idle)
         super.onDestroy()
     }
 
@@ -584,7 +587,15 @@ class VisionTimerService : Service() {
 
         const val WIDGET_UPDATE_INTERVAL_MS = 5000L
 
-        val timerStatus: StateFlow<TimerStatus> = VisionTimerStateHolder.state
+        // Set in onCreate(); accessed by tile, widget, and UI for the live timer state.
+        private var INSTANCE_timerStateStore: TimerStateStore = TimerStateStoreImpl()
+        val timerStatus: StateFlow<TimerStatus>
+            get() = INSTANCE_timerStateStore.state
+
+        /** Test-only: directly set the timer state (bypasses engine). */
+        fun setTimerStateForTest(status: TimerStatus) {
+            INSTANCE_timerStateStore.updateStatus(status)
+        }
 
         fun start(context: Context) = send(context, ACTION_START)
 
