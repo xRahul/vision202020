@@ -141,6 +141,35 @@ android {
         includeInApk = false
         includeInBundle = false
     }
+
+    // Force vulnerable transitive dependency versions
+    configurations.all {
+        resolutionStrategy {
+            // Netty vulnerabilities from grpc-netty (via datastore/glance protobuf)
+            force("io.netty:netty-common:4.1.137.Final")
+            force("io.netty:netty-buffer:4.1.137.Final")
+            force("io.netty:netty-codec:4.1.137.Final")
+            force("io.netty:netty-codec-http:4.1.137.Final")
+            force("io.netty:netty-codec-http2:4.1.137.Final")
+            force("io.netty:netty-handler:4.1.137.Final")
+            force("io.netty:netty-handler-proxy:4.1.137.Final")
+            force("io.netty:netty-resolver:4.1.137.Final")
+            force("io.netty:netty-transport:4.1.137.Final")
+            force("io.netty:netty-transport-native-unix-common:4.1.137.Final")
+
+            // BouncyCastle vulnerabilities
+            force("org.bouncycastle:bcprov-jdk18on:1.85")
+            force("org.bouncycastle:bcpkix-jdk18on:1.85")
+            force("org.bouncycastle:bcutil-jdk18on:1.85")
+
+            // Other vulnerabilities
+            force("org.apache.commons:commons-lang3:3.18.0")
+            force("org.apache.httpcomponents:httpclient:4.5.13")
+            force("org.freemarker:freemarker:2.3.35")
+            force("org.jdom:jdom2:2.0.6.1")
+            force("org.bitbucket.b_c:jose4j:0.9.6")
+        }
+    }
 }
 
 kover {
@@ -197,4 +226,66 @@ dependencies {
 
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+
+    // Fix vulnerable transitive dependencies (from grpc-netty via datastore/glance protobuf)
+    constraints {
+        implementation("io.netty:netty-common:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-buffer:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-codec:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-codec-http:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-codec-http2:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-handler:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-handler-proxy:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-resolver:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-transport:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("io.netty:netty-transport-native-unix-common:4.1.137.Final") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+
+        // Fix bouncycastle vulnerabilities
+        implementation("org.bouncycastle:bcprov-jdk18on:1.85") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("org.bouncycastle:bcpkix-jdk18on:1.85") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+        implementation("org.bouncycastle:bcutil-jdk18on:1.85") {
+            because("Fix CVE in transitive dependency from grpc-netty")
+        }
+
+        // Fix other vulnerabilities
+        implementation("org.apache.commons:commons-lang3:3.18.0") {
+            because("Fix CVE in transitive dependency")
+        }
+        implementation("org.apache.httpcomponents:httpclient:4.5.13") {
+            because("Fix CVE in transitive dependency")
+        }
+        implementation("org.freemarker:freemarker:2.3.35") {
+            because("Fix CVE in transitive dependency")
+        }
+        implementation("org.jdom:jdom2:2.0.6.1") {
+            because("Fix CVE in transitive dependency")
+        }
+        implementation("org.bitbucket.b_c:jose4j:0.9.6") {
+            because("Fix CVE in transitive dependency")
+        }
+    }
 }
