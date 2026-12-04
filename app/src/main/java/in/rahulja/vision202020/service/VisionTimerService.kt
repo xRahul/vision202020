@@ -26,9 +26,9 @@ import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.data.sessionDataStore
 import `in`.rahulja.vision202020.domain.PauseReason
 import `in`.rahulja.vision202020.domain.SessionSnapshot
-import `in`.rahulja.vision202020.domain.TimerStatus
 import `in`.rahulja.vision202020.domain.TimerStateStore
 import `in`.rahulja.vision202020.domain.TimerStateStoreImpl
+import `in`.rahulja.vision202020.domain.TimerStatus
 import `in`.rahulja.vision202020.domain.VisionTimerEngine
 import `in`.rahulja.vision202020.domain.sessionKey
 import `in`.rahulja.vision202020.overlay.OverlayManager
@@ -94,7 +94,7 @@ class VisionTimerService : Service() {
         val repo = PreferencesRepositoryImpl(applicationContext.dataStore)
         sessionStore = SessionStore(applicationContext.sessionDataStore)
         engine = VisionTimerEngine(currentPrefs)
-        timerStateStore = INSTANCE_timerStateStore as TimerStateStoreImpl
+        timerStateStore = instanceTimerStateStore as TimerStateStoreImpl
         engine.onBreakCompleted = { audible ->
             if (audible) {
                 soundAlertHelper.playBreakEnded(currentPrefs.soundEnabled, currentPrefs.vibrationEnabled)
@@ -588,13 +588,13 @@ class VisionTimerService : Service() {
         const val WIDGET_UPDATE_INTERVAL_MS = 5000L
 
         // Set in onCreate(); accessed by tile, widget, and UI for the live timer state.
-        private var INSTANCE_timerStateStore: TimerStateStore = TimerStateStoreImpl()
+        private var instanceTimerStateStore: TimerStateStore = TimerStateStoreImpl()
         val timerStatus: StateFlow<TimerStatus>
-            get() = INSTANCE_timerStateStore.state
+            get() = instanceTimerStateStore.state
 
         /** Test-only: directly set the timer state (bypasses engine). */
         fun setTimerStateForTest(status: TimerStatus) {
-            INSTANCE_timerStateStore.updateStatus(status)
+            instanceTimerStateStore.updateStatus(status)
         }
 
         fun start(context: Context) = send(context, ACTION_START)

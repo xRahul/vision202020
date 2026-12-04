@@ -103,7 +103,9 @@ class VisionTileServiceTest {
     private fun strictBreakTile(locked: Boolean): Triple<VisionTileService, MutableList<Intent>, MutableList<Boolean>> {
         val controller = Robolectric.buildService(VisionTileService::class.java)
         val tile = controller.create().startCommand(0, 1).get()
-        VisionTimerService.setTimerStateForTest(TimerStatus.RestBreak(remainingSeconds = 15, totalSeconds = 20, breakStartedTimestampMs = 1000L))
+        VisionTimerService.setTimerStateForTest(
+            TimerStatus.RestBreak(remainingSeconds = 15, totalSeconds = 20, breakStartedTimestampMs = 1000L)
+        )
         val launched = mutableListOf<Intent>()
         val unlocked = mutableListOf<Boolean>()
         tile.strictMode = true
