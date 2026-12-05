@@ -1,0 +1,629 @@
+# Core Algorithms
+
+This document specifies the five core algorithms that power the Vision 20-20-20 timer logic. Each algorithm is described with pseudocode, correctness arguments, edge cases, complexity analysis, and failure modes.
+
+---
+
+## 1. Deadline-Based Timing
+
+### Algorithm Overview
+
+All running timer states (Working, RestBreak, Snoozed) compute a single **absolute deadline** at state entry using `SystemClock.elapsedRealtime()`. A periodic ticker (1-second cadence) compares the current `elapsedRealtime()` to this deadline to derive remaining time and trigger transitions. Because the deadline is absolute and monotonic, missed ticks—due to Doze, CPU throttling, jank, or process death—cannot stretch intervals. The next tick simply sees a smaller (or negative) remaining value and fires the transition immediately.
+
+### Pseudocode
+
+```kotlin
+// State entry: compute absolute deadline once
+fun enterState(state: TimerState, durationMs: Long): TimerState {
+    val now = SystemClock.elapsedRealtime()
+    return state.copy(
+        deadlineMs = now + durationMs,
+        startedAtMs = now
+    )
+}
+
+// Ticker callback (fires ~every 1 second)
+fun onTick(currentState: TimerState): TimerState {
+    val now = SystemClock.elapsedRealtime()
+    val remainingMs = currentState.deadlineMs - now
+
+    return when {
+        remainingMs <= 0 -> transitionOnExpiry(currentState)
+        else -> currentState.copy(remainingMs = remainingMs)
+    }
+}
+
+fun transitionOnExpiry(state: TimerState): TimerState {
+    return when (state) {
+        is Working -> RestBreak(deadlineMs = SystemClock.elapsedRealtime() + restDurationMs)
+        is RestBreak -> Working(deadlineMs = SystemClock.elapsedRealtime() + workDurationMs)
+        is Snoozed -> RestBreak(deadlineMs = SystemClock.elapsedRealtime() + restDurationMs)
+        else -> throw IllegalStateException("No expiry transition for $state")
+    }
+}
+
+// Persistence: only deadlineMs and startedAtMs are stored
+data class PersistedTimerState(
+    val stateType: StateType,
+    val deadlineMs: Long,
+    val startedAtMs: Long,
+    val workAccumulatorMs: Long,
+    val pauseReason: PauseReason?
+)
+```
+
+### Correctness
+
+- **Invariant**: `deadlineMs` is monotonic increasing in `elapsedRealtime()` space. It is set once at state entry and never modified until the next state transition.
+- **No drift**: Remaining time is always `deadlineMs - now`. If ticks are delayed, `now` advances, `remainingMs` shrinks accordingly, and the transition fires at the correct absolute instant.
+- **Process death survival**: On restart, `SessionStore.load()` restores `deadlineMs`. The first tick computes `remainingMs` correctly regardless of how long the process was dead.
+
+### Edge Cases
+
+| Case | Handling |
+|------|----------|
+| `deadlineMs` in past on restore | `remainingMs <= 0` triggers immediate transition on first tick |
+| Clock jumps forward (NTP) | `elapsedRealtime()` is monotonic; unaffected |
+| Clock jumps backward (user changes time) | `elapsedRealtime()` unaffected; `System.currentTimeMillis()` not used |
+| Ticker fires late (Doze, 30s delay) | `remainingMs` negative → immediate transition, no accumulated error |
+| Zero/negative duration from prefs | Clamped to 1 ms at preference validation layer |
+
+### Complexity
+
+- **Time**: O(1) per tick (single subtraction and comparison)
+- **Space**: O(1) — stores only `deadlineMs`, `startedAtMs`, `workAccumulatorMs`, `pauseReason`
+
+### Failure Modes
+
+| Failure | Impact | Mitigation |
+|---------|--------|------------|
+| `elapsedRealtime()` wraps (≈24.8 days) | `deadlineMs - now` incorrect | Device uptime rarely exceeds wrap; not handled |
+| Persisted `deadlineMs` corrupted | Timer fires at wrong time | Validation on load: discard if `deadlineMs < now - 24h` or `> now + 48h` |
+| Ticker not scheduled (AlarmManager revoked) | Timer stops | Foreground service + `setExactAndAllowWhileIdle`; watchdog restarts ticker |
+
+---
+
+## 2. Natural Break Detection
+
+### Algorithm Overview
+
+A **natural break** is an unintentional pause caused by the screen turning off for a sustained period (≥ `naturalBreakMinutes`, default 5 min). The algorithm distinguishes natural breaks from manual pauses to decide whether to resume the current work cycle or start a fresh one.
+
+- **Screen OFF**: Record `screenOffAtMs = elapsedRealtime()`, set `pauseReason = SCREEN_OFF`.
+- **Screen ON**: Compute `offDurationMs = now - screenOffAtMs`.
+  - If `offDurationMs ≥ naturalBreakThresholdMs` AND `pauseReason == SCREEN_OFF` → **reset work accumulator**, start fresh Working cycle.
+  - If `pauseReason == MANUAL` → **preserve exact position**, resume current state at stored `deadlineMs`.
+
+### Pseudocode
+
+```kotlin
+const val DEFAULT_NATURAL_BREAK_MINUTES = 5
+val naturalBreakThresholdMs = preferences.naturalBreakMinutes * 60 * 1000
+
+// BroadcastReceiver: ACTION_SCREEN_OFF
+fun onScreenOff(currentState: TimerState): TimerState {
+    val now = SystemClock.elapsedRealtime()
+    return when (currentState) {
+        is Working -> currentState.copy(
+            pauseReason = PauseReason.SCREEN_OFF,
+            screenOffAtMs = now,
+            // Deadline unchanged; ticker keeps running in background
+        )
+        is RestBreak, is Snoozed -> currentState.copy(
+            pauseReason = PauseReason.SCREEN_OFF,
+            screenOffAtMs = now
+        )
+        is Paused -> currentState // Already paused
+        else -> currentState
+    }
+}
+
+// BroadcastReceiver: ACTION_SCREEN_ON
+fun onScreenOn(currentState: TimerState): TimerState {
+    val now = SystemClock.elapsedRealtime()
+    val offDurationMs = now - (currentState.screenOffAtMs ?: now)
+
+    return when (currentState) {
+        is Working -> when {
+            currentState.pauseReason == PauseReason.SCREEN_OFF &&
+            offDurationMs >= naturalBreakThresholdMs -> {
+                // Natural break: reset accumulator, fresh cycle
+                Working(
+                    deadlineMs = now + preferences.workDurationMs,
+                    startedAtMs = now,
+                    workAccumulatorMs = 0,
+                    pauseReason = null,
+                    screenOffAtMs = null
+                )
+            }
+            currentState.pauseReason == PauseReason.MANUAL -> {
+                // Manual pause: resume exactly where left off
+                currentState.copy(
+                    pauseReason = null,
+                    screenOffAtMs = null
+                )
+            }
+            else -> currentState.copy(pauseReason = null, screenOffAtMs = null)
+        }
+        is RestBreak, is Snoozed -> when {
+            currentState.pauseReason == PauseReason.SCREEN_OFF &&
+            offDurationMs >= naturalBreakThresholdMs -> {
+                // Natural break during rest: restart rest from beginning
+                RestBreak(
+                    deadlineMs = now + preferences.restDurationMs,
+                    startedAtMs = now,
+                    pauseReason = null,
+                    screenOffAtMs = null
+                )
+            }
+            else -> currentState.copy(pauseReason = null, screenOffAtMs = null)
+        }
+        is Paused -> currentState.copy(pauseReason = null, screenOffAtMs = null)
+        else -> currentState
+    }
+}
+
+// Manual pause button
+fun onManualPause(currentState: TimerState): TimerState {
+    return when (currentState) {
+        is Working, is RestBreak, is Snoozed -> currentState.copy(
+            pauseReason = PauseReason.MANUAL,
+            screenOffAtMs = SystemClock.elapsedRealtime()
+        )
+        else -> currentState
+    }
+}
+
+enum class PauseReason { SCREEN_OFF, MANUAL }
+```
+
+### Correctness
+
+- **Invariant**: `workAccumulatorMs` tracks total work time in the current cycle. It is reset **only** on natural break (screen off ≥ threshold, reason SCREEN_OFF).
+- **Manual pause preservation**: `deadlineMs` and `workAccumulatorMs` are untouched; resume computes correct remaining time.
+- **No double-counting**: Screen off during an existing pause (MANUAL) does not overwrite `pauseReason`; screen on uses the original reason.
+
+### Edge Cases
+
+| Case | Handling |
+|------|----------|
+| Screen off → on < threshold | Resume current state, no accumulator reset |
+| Screen off during RestBreak ≥ threshold | Restart RestBreak from full duration |
+| Screen off during Snoozed ≥ threshold | Treat as natural break → RestBreak (fresh) |
+| Multiple rapid screen toggles | Each off/on pair evaluated independently; threshold prevents churn |
+| `naturalBreakMinutes` changed mid-session | Threshold re-read on each screen on; no retroactive effect |
+| Device never sleeps (screen always on) | Natural break never triggers; manual pause only |
+
+### Complexity
+
+- **Time**: O(1) per screen event (single subtraction, comparison)
+- **Space**: O(1) — adds `screenOffAtMs: Long?`, `pauseReason: PauseReason?` to state
+
+### Failure Modes
+
+| Failure | Impact | Mitigation |
+|---------|--------|------------|
+| Screen broadcast missed (Doze) | Natural break not detected | `elapsedRealtime()` on next wake computes true off duration |
+| `screenOffAtMs` not persisted | Process death loses screen-off time | Persist `screenOffAtMs` and `pauseReason` in `SessionStore` |
+| Threshold = 0 (user sets 0) | Every screen off = natural break | Clamp minimum to 1 minute in preference validation |
+
+---
+
+## 3. Clock-Restart Validation
+
+### Algorithm Overview
+
+On app start (including after process death), `SessionStore.load()` validates the persisted session against the current boot. Android provides `Build.TIME` (boot timestamp) and a boot count via `SystemProperties.getInt("sys.boot_count", -1)`. The algorithm discards stale sessions that cannot be trusted due to clock restart or boot mismatch.
+
+Rules:
+1. **Boot count mismatch** → discard session (different boot).
+2. **Legacy/unknown boot count (-1)** AND (`deadlineMs > now + 1h` OR `screenOffAtMs > now`) → discard (clock restarted, times are in future).
+3. Otherwise → restore session.
+
+### Pseudocode
+
+```kotlin
+data class BootInfo(
+    val bootCount: Int,        // SystemProperties.getInt("sys.boot_count", -1)
+    val bootTimeMs: Long       // Build.TIME (millis since epoch at boot)
+)
+
+data class SessionSnapshot(
+    val timerState: PersistedTimerState,
+    val savedBootCount: Int,
+    val savedBootTimeMs: Long,
+    val savedAtMs: Long        // System.currentTimeMillis() when saved
+)
+
+fun loadSession(): TimerState? {
+    val snapshot = SessionStore.readSnapshot()
+    if (snapshot == null) return null
+
+    val currentBoot = getCurrentBootInfo()
+    val nowElapsed = SystemClock.elapsedRealtime()
+    val nowWall = System.currentTimeMillis()
+
+    // Rule 1: Boot count mismatch (definite different boot)
+    if (currentBoot.bootCount != -1 && snapshot.savedBootCount != -1 &&
+        currentBoot.bootCount != snapshot.savedBootCount) {
+        SessionStore.clear()
+        return null
+    }
+
+    // Rule 2: Legacy/unknown boot count + future timestamps = clock restart
+    val unknownBoot = currentBoot.bootCount == -1 || snapshot.savedBootCount == -1
+    val deadlineInFuture = snapshot.timerState.deadlineMs > nowElapsed + 3_600_000 // 1 hour
+    val screenOffInFuture = snapshot.timerState.screenOffAtMs != null &&
+                           snapshot.timerState.screenOffAtMs!! > nowElapsed
+
+    if (unknownBoot && (deadlineInFuture || screenOffInFuture)) {
+        SessionStore.clear()
+        return null
+    }
+
+    // Rule 3: Sanity check — deadline not absurdly far in past
+    if (snapshot.timerState.deadlineMs < nowElapsed - 86_400_000) { // 24 hours
+        SessionStore.clear()
+        return null
+    }
+
+    // Valid: restore state, recompute remaining from deadline
+    return restoreTimerState(snapshot.timerState, nowElapsed)
+}
+
+fun getCurrentBootInfo(): BootInfo {
+    val bootCount = try {
+        SystemProperties.getInt("sys.boot_count", -1)
+    } catch (e: Exception) {
+        -1
+    }
+    val bootTimeMs = Build.TIME // Wall-clock time at boot
+    return BootInfo(bootCount, bootTimeMs)
+}
+
+fun restoreTimerState(persisted: PersistedTimerState, nowElapsed: Long): TimerState {
+    val remainingMs = persisted.deadlineMs - nowElapsed
+    return when (persisted.stateType) {
+        StateType.WORKING -> Working(
+            deadlineMs = persisted.deadlineMs,
+            startedAtMs = persisted.startedAtMs,
+            workAccumulatorMs = persisted.workAccumulatorMs,
+            pauseReason = persisted.pauseReason,
+            screenOffAtMs = persisted.screenOffAtMs
+        )
+        StateType.REST_BREAK -> RestBreak(/* similar */)
+        StateType.SNOOZED -> Snoozed(/* similar */)
+        StateType.PAUSED -> Paused(/* similar */)
+    }
+}
+
+// Persist on every state change
+fun saveSession(state: TimerState) {
+    val snapshot = SessionSnapshot(
+        timerState = toPersisted(state),
+        savedBootCount = getCurrentBootInfo().bootCount,
+        savedBootTimeMs = getCurrentBootInfo().bootTimeMs,
+        savedAtMs = System.currentTimeMillis()
+    )
+    SessionStore.writeSnapshot(snapshot)
+}
+```
+
+### Correctness
+
+- **Boot count match** guarantees same boot session (Android increments on each boot).
+- **Future deadline/screenOff** with unknown boot count implies clock jumped backward (user or NTP corrected time) or `elapsedRealtime()` reset (rare, but possible on some kernels). Discarding avoids phantom timers.
+- **1-hour grace** allows for normal NTP slew and minor clock adjustments without false discard.
+- **24-hour past check** catches corrupted `deadlineMs` values.
+
+### Edge Cases
+
+| Case | Handling |
+|------|----------|
+| First run (no snapshot) | Returns null → fresh Working state |
+| Boot count unavailable (-1) on all boots | Falls back to timestamp heuristic (Rule 2) |
+| User changes clock backward 2 hours | `deadlineMs > now + 1h` → discard (clock restart detected) |
+| User changes clock forward 2 hours | `deadlineMs` in past → immediate transition on first tick (correct) |
+| Process death + restore within same boot | Boot count matches → restore valid |
+| `Build.TIME` not monotonic across boots | Not used for comparison; only boot count is authoritative |
+
+### Complexity
+
+- **Time**: O(1) — constant property reads and comparisons
+- **Space**: O(1) — snapshot adds 3 longs + 1 int to persisted data
+
+### Failure Modes
+
+| Failure | Impact | Mitigation |
+|---------|--------|------------|
+| `sys.boot_count` not available (custom ROM) | Always -1 → relies on timestamp heuristic | Heuristic covers clock restart; false positive discards are safe (fresh start) |
+| `Build.TIME` wrong (factory reset without boot count increment) | May not detect different boot | Low probability; boot count is primary signal |
+| Persisted `deadlineMs` corrupted to huge value | 24-hour past check catches; 1-hour future check catches | Both bounds validated |
+
+---
+
+## 4. Preference Changes Mid-Session
+
+### Algorithm Overview
+
+When user updates preferences (work duration, rest duration, natural break minutes) while a timer is running, the current state is **re-anchored** to preserve fairness:
+
+- **Work duration reduced**: If elapsed work in current cycle ≥ new work duration → immediately trigger break transition.
+- **Work duration increased**: Extend current deadline by delta.
+- **Rest duration reduced**: If elapsed rest ≥ new rest duration → immediately complete break, start work.
+- **Rest duration increased**: Extend rest deadline by delta.
+- **Natural break minutes changed**: Takes effect on next screen on/off cycle (no immediate state change).
+
+Re-anchoring uses the **original `startedAtMs`** to compute elapsed time, then applies new duration from that anchor.
+
+### Pseudocode
+
+```kotlin
+data class Preferences(
+    val workDurationMs: Long,
+    val restDurationMs: Long,
+    val naturalBreakMinutes: Int,
+    val snoozeDurationMs: Long
+)
+
+fun updatePreferences(
+    currentState: TimerState,
+    oldPrefs: Preferences,
+    newPrefs: Preferences
+): TimerState {
+    val now = SystemClock.elapsedRealtime()
+
+    return when (currentState) {
+        is Working -> {
+            val elapsedWorkMs = now - currentState.startedAtMs
+            val newDeadlineMs = currentState.startedAtMs + newPrefs.workDurationMs
+
+            if (elapsedWorkMs >= newPrefs.workDurationMs) {
+                // Work duration reduced below elapsed → immediate break
+                RestBreak(
+                    deadlineMs = now + newPrefs.restDurationMs,
+                    startedAtMs = now,
+                    workAccumulatorMs = newPrefs.workDurationMs, // Cap at new duration
+                    pauseReason = null,
+                    screenOffAtMs = null
+                )
+            } else {
+                // Extend or shorten deadline from original anchor
+                currentState.copy(deadlineMs = newDeadlineMs)
+            }
+        }
+
+        is RestBreak -> {
+            val elapsedRestMs = now - currentState.startedAtMs
+            val newDeadlineMs = currentState.startedAtMs + newPrefs.restDurationMs
+
+            if (elapsedRestMs >= newPrefs.restDurationMs) {
+                // Rest duration reduced below elapsed → immediate work
+                Working(
+                    deadlineMs = now + newPrefs.workDurationMs,
+                    startedAtMs = now,
+                    workAccumulatorMs = 0,
+                    pauseReason = null,
+                    screenOffAtMs = null
+                )
+            } else {
+                currentState.copy(deadlineMs = newDeadlineMs)
+            }
+        }
+
+        is Snoozed -> {
+            // Snooze uses fixed snooze duration; update deadline if snooze duration changed
+            val elapsedSnoozeMs = now - currentState.startedAtMs
+            val newDeadlineMs = currentState.startedAtMs + newPrefs.snoozeDurationMs
+
+            if (elapsedSnoozeMs >= newPrefs.snoozeDurationMs) {
+                RestBreak(
+                    deadlineMs = now + newPrefs.restDurationMs,
+                    startedAtMs = now,
+                    pauseReason = null,
+                    screenOffAtMs = null
+                )
+            } else {
+                currentState.copy(deadlineMs = newDeadlineMs)
+            }
+        }
+
+        is Paused -> {
+            // Paused state: update stored durations, deadline unchanged until resume
+            currentState // No deadline in Paused; durations apply on resume
+        }
+
+        else -> currentState
+    }
+}
+
+// Preference change listener (SharedPreferences.OnSharedPreferenceChangeListener)
+fun onPreferenceChanged(key: String) {
+    val currentState = SessionStore.load() ?: return
+    val oldPrefs = loadOldPreferences() // Cached before change
+    val newPrefs = loadCurrentPreferences()
+
+    val newState = updatePreferences(currentState, oldPrefs, newPrefs)
+    SessionStore.save(newState)
+    // Notify UI / ticker of new deadline
+    Ticker.reschedule(newState)
+}
+```
+
+### Correctness
+
+- **Anchor invariance**: `startedAtMs` never changes during re-anchor. Elapsed time is always `now - startedAtMs`.
+- **No time travel**: Deadline moves forward or stays; never moves backward past `now`.
+- **Immediate transition fairness**: If new duration ≤ elapsed, transition fires now — user gets no "extra" time from the change.
+- **Natural break threshold**: Change takes effect on next screen event; no retroactive re-evaluation.
+
+### Edge Cases
+
+| Case | Handling |
+|------|----------|
+| Work duration reduced to 0 | Clamped to 1 ms at validation; immediate break |
+| Rest duration reduced to 0 | Clamped to 1 ms; immediate work |
+| Multiple rapid preference changes | Each applies to current `startedAtMs`; cumulative effect correct |
+| Preference change during natural break (screen off) | New threshold applies on screen on |
+| Snooze duration changed while snoozing | Re-anchors from snooze `startedAtMs` |
+| User changes prefs, then force-closes app | Persisted state has new deadline; restore validates normally |
+
+### Complexity
+
+- **Time**: O(1) — arithmetic on current state
+- **Space**: O(1) — no additional storage
+
+### Failure Modes
+
+| Failure | Impact | Mitigation |
+|---------|--------|------------|
+| Preference change not persisted before crash | Old prefs used on restore | Preferences committed to SharedPreferences atomically; state saved after |
+| `startedAtMs` not persisted | Cannot re-anchor correctly | `startedAtMs` part of `PersistedTimerState` |
+| Ticker not rescheduled after deadline change | Tick fires at old deadline | `Ticker.reschedule()` called after every `updatePreferences` |
+
+---
+
+## 5. Snooze Handling
+
+### Algorithm Overview
+
+Snooze is a short deferral of the rest break. When the user snoozes a `RestBreak`, the timer enters `Snoozed` state with a **fixed snooze duration** (default 5 min, configurable). The snooze carries its own absolute `deadlineMs`. On snooze expiry, the timer transitions to `RestBreak` (not directly to `Working`), giving the user the full rest duration.
+
+- Snooze can be triggered multiple times; each resets the snooze deadline.
+- Natural break during snooze ≥ threshold → treat as natural break → fresh `RestBreak`.
+- Manual pause during snooze → preserves snooze deadline.
+
+### Pseudocode
+
+```kotlin
+const val DEFAULT_SNOOZE_MINUTES = 5
+
+// User taps "Snooze" on RestBreak screen
+fun onSnooze(currentState: TimerState, prefs: Preferences): TimerState {
+    return when (currentState) {
+        is RestBreak -> {
+            val now = SystemClock.elapsedRealtime()
+            Snoozed(
+                deadlineMs = now + prefs.snoozeDurationMs,
+                startedAtMs = now,
+                pauseReason = null,
+                screenOffAtMs = null
+            )
+        }
+        is Snoozed -> {
+            // Re-snooze: reset deadline from now
+            val now = SystemClock.elapsedRealtime()
+            currentState.copy(
+                deadlineMs = now + prefs.snoozeDurationMs,
+                startedAtMs = now
+            )
+        }
+        else -> currentState // Snooze only valid from RestBreak or Snoozed
+    }
+}
+
+// Snooze expiry (from ticker)
+fun onSnoozeExpiry(currentState: Snoozed, prefs: Preferences): TimerState {
+    val now = SystemClock.elapsedRealtime()
+    return RestBreak(
+        deadlineMs = now + prefs.restDurationMs,
+        startedAtMs = now,
+        pauseReason = null,
+        screenOffAtMs = null
+    )
+}
+
+// Screen off during snooze
+fun onSnoozeScreenOff(currentState: Snoozed): TimerState {
+    val now = SystemClock.elapsedRealtime()
+    return currentState.copy(
+        pauseReason = PauseReason.SCREEN_OFF,
+        screenOffAtMs = now
+    )
+}
+
+// Screen on during snooze
+fun onSnoozeScreenOn(currentState: Snoozed, prefs: Preferences): TimerState {
+    val now = SystemClock.elapsedRealtime()
+    val offDurationMs = now - (currentState.screenOffAtMs ?: now)
+
+    return when {
+        currentState.pauseReason == PauseReason.SCREEN_OFF &&
+        offDurationMs >= prefs.naturalBreakMinutes * 60 * 1000 -> {
+            // Natural break during snooze → fresh RestBreak
+            RestBreak(
+                deadlineMs = now + prefs.restDurationMs,
+                startedAtMs = now,
+                pauseReason = null,
+                screenOffAtMs = null
+            )
+        }
+        else -> currentState.copy(pauseReason = null, screenOffAtMs = null)
+    }
+}
+
+// Manual pause during snooze
+fun onSnoozeManualPause(currentState: Snoozed): TimerState {
+    return currentState.copy(
+        pauseReason = PauseReason.MANUAL,
+        screenOffAtMs = SystemClock.elapsedRealtime()
+    )
+}
+```
+
+### Correctness
+
+- **Snooze → RestBreak invariant**: Snooze expiry always yields `RestBreak`, never `Working`. User always gets a rest opportunity.
+- **Deadline semantics identical**: `Snoozed` uses same `deadlineMs` + ticker pattern as other states; no special-case logic in ticker.
+- **Natural break consistency**: Same threshold and logic as Working/RestBreak.
+- **Re-snooze idempotence**: Each snooze press resets deadline from `now`; accumulated snooze time not tracked (by design).
+
+### Edge Cases
+
+| Case | Handling |
+|------|----------|
+| Snooze duration = 0 | Clamped to 1 ms; immediate RestBreak |
+| Multiple rapid snooze presses | Each resets deadline; last press wins |
+| Snooze → screen off ≥ threshold → screen on | Natural break → fresh RestBreak (snooze discarded) |
+| Snooze → manual pause → screen off → screen on | Manual pause reason preserved; no natural break |
+| Preference change (snooze duration) while snoozing | Re-anchored from `startedAtMs` (Algorithm 4) |
+| Process death during snooze | Restored `deadlineMs`; ticker resumes correctly |
+
+### Complexity
+
+- **Time**: O(1) per event (same as other states)
+- **Space**: O(1) — `Snoozed` state adds no new fields beyond base timer state
+
+### Failure Modes
+
+| Failure | Impact | Mitigation |
+|---------|--------|------------|
+| Snooze button not disabled during snooze | Re-snooze allowed (by design) | UI disables but logic handles gracefully |
+| Snooze duration > rest duration | User gets longer deferral than rest | Config validation warns; not enforced |
+| Ticker misses snooze expiry | Immediate RestBreak on next tick | Deadline-based timing ensures no stretch |
+
+---
+
+## Summary Table
+
+| Algorithm | Key Invariant | State Fields Added | Critical Edge Case |
+|-----------|---------------|-------------------|-------------------|
+| Deadline-Based Timing | `deadlineMs` absolute, monotonic | `deadlineMs`, `startedAtMs` | Missed ticks (Doze) |
+| Natural Break Detection | Accumulator reset only on SCREEN_OFF ≥ threshold | `screenOffAtMs`, `pauseReason` | Rapid screen toggles |
+| Clock-Restart Validation | Boot count match OR timestamps plausible | `savedBootCount`, `savedBootTimeMs` | Unknown boot count (-1) |
+| Preference Changes | Re-anchor from `startedAtMs`, no time travel | None (uses existing) | Duration reduced below elapsed |
+| Snooze Handling | Snooze expiry → RestBreak (never Working) | Uses base fields only | Natural break during snooze |
+
+---
+
+## Cross-Algorithm Invariants
+
+1. **Single source of time**: `SystemClock.elapsedRealtime()` used everywhere. `System.currentTimeMillis()` used only for `SessionStore.savedAtMs` (wall-clock metadata).
+2. **Persisted state minimal**: Only `deadlineMs`, `startedAtMs`, `workAccumulatorMs`, `pauseReason`, `screenOffAtMs`, `stateType` persisted. All derived values (remaining, elapsed) computed on load.
+3. **Ticker is stateless**: `onTick(state) → newState` pure function. Enables testing and deterministic replay.
+4. **No background-thread mutation**: All state transitions happen on main thread via ticker callback or broadcast receivers. `SessionStore` writes are synchronous (DataStore preferences) or coroutine-scoped.
+5. **Foreground service lifecycle**: Ticker scheduled via `AlarmManager.setExactAndAllowWhileIdle` from foreground service. Service restart re-registers ticker from restored `deadlineMs`.
+
+---
+
+*End of Core Algorithms section*

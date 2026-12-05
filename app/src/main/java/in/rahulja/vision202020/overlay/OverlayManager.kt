@@ -9,12 +9,15 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
@@ -23,6 +26,11 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import `in`.rahulja.vision202020.data.AppThemeMode
 import `in`.rahulja.vision202020.ui.breakui.BreakScreenContent
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class OverlayManager(private val context: Context) {
 
@@ -45,10 +53,18 @@ class OverlayManager(private val context: Context) {
 
     private var overlayView: View? = null
     private var activeLifecycleOwner: OverlayLifecycleOwner? = null
-    internal val remainingSecondsState = mutableIntStateOf(20)
-    internal val strictModeState = mutableStateOf(false)
-    internal val snoozeMinutesState = mutableIntStateOf(5)
-    internal val appThemeState = mutableStateOf(AppThemeMode.OLED_BLACK)
+
+    // Thread-safe state for cross-thread access (service writes, Compose reads)
+    private val remainingSecondsAtomic = AtomicInteger(20)
+    private val strictModeAtomic = AtomicReference<Boolean>(false)
+    private val snoozeMinutesAtomic = AtomicInteger(5)
+    private val appThemeAtomic = AtomicReference<AppThemeMode>(AppThemeMode.OLED_BLACK)
+
+    // StateFlows for Compose observation
+    internal val remainingSecondsFlow: MutableStateFlow<Int> = MutableStateFlow(20)
+    internal val strictModeFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    internal val snoozeMinutesFlow: MutableStateFlow<Int> = MutableStateFlow(5)
+    internal val appThemeFlow: MutableStateFlow<AppThemeMode> = MutableStateFlow(AppThemeMode.OLED_BLACK)
 
     internal var currentLayoutParams: WindowManager.LayoutParams? = null
         private set
@@ -68,22 +84,34 @@ class OverlayManager(private val context: Context) {
         onSnooze: () -> Unit
     ) {
         // Settings may change mid-break; keep the visible overlay in step.
-        strictModeState.value = strictMode
-        snoozeMinutesState.intValue = snoozeMinutes
-        appThemeState.value = appTheme
-        if (!canDrawOverlays() || _isShowing) {
-            updateCountdown(remainingSeconds)
-            return
+        strictModeAtomic.set(strictMode)
+        snoozeMinutesAtomic.set(snoozeMinutes)
+        appThemeAtomic.set(appTheme)
+        strictModeFlow.value = strictMode
+        snoozeMinutesFlow.value = snoozeMinutes
+        appThemeFlow.value = appTheme
+
+        // If already showing, verify the overlay is still valid (permission not revoked).
+        // If not valid, dismiss and recreate.
+        if (_isShowing) {
+            if (!canDrawOverlays() || overlayView == null) {
+                dismissOverlay()
+            } else {
+                updateCountdown(remainingSeconds)
+                return
+            }
         }
 
-        remainingSecondsState.intValue = remainingSeconds
+        if (!canDrawOverlays()) return
+
+        remainingSecondsAtomic.set(remainingSeconds)
+        remainingSecondsFlow.value = remainingSeconds
 
         val layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -104,12 +132,16 @@ class OverlayManager(private val context: Context) {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent {
-                VisionTheme(appTheme = appThemeState.value) {
+                val appTheme by appThemeFlow.collectAsStateWithLifecycle()
+                val remainingSeconds by remainingSecondsFlow.collectAsStateWithLifecycle()
+                val strictMode by strictModeFlow.collectAsStateWithLifecycle()
+                val snoozeMinutes by snoozeMinutesFlow.collectAsStateWithLifecycle()
+                VisionTheme(appTheme = appTheme) {
                     BreakScreenContent(
-                        remainingSeconds = remainingSecondsState.intValue,
+                        remainingSeconds = remainingSeconds,
                         totalSeconds = totalSeconds,
-                        strictMode = strictModeState.value,
-                        snoozeMinutes = snoozeMinutesState.intValue,
+                        strictMode = strictMode,
+                        snoozeMinutes = snoozeMinutes,
                         onSkip = {
                             dismissOverlay()
                             onSkip()
@@ -139,11 +171,14 @@ class OverlayManager(private val context: Context) {
     }
 
     fun updateCountdown(remainingSeconds: Int) {
-        remainingSecondsState.intValue = remainingSeconds
+        // If overlay is no longer valid (permission revoked, window removed), don't update.
+        if (!_isShowing || overlayView == null || !canDrawOverlays()) return
+        remainingSecondsAtomic.set(remainingSeconds)
+        remainingSecondsFlow.value = remainingSeconds
     }
 
     fun onConfigurationChanged(newConfig: Configuration) {
-        if (!_isShowing || overlayView == null) return
+        if (!_isShowing || overlayView == null || !canDrawOverlays()) return
         try {
             overlayView?.let { view ->
                 windowManager.updateViewLayout(view, view.layoutParams)
@@ -162,7 +197,9 @@ class OverlayManager(private val context: Context) {
                 handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
             }
             (overlayView as? ComposeView)?.disposeComposition()
-            overlayView?.let { windowManager.removeViewImmediate(it) }
+            if (canDrawOverlays()) {
+                overlayView?.let { windowManager.removeViewImmediate(it) }
+            }
         } catch (e: IllegalArgumentException) {
             // Already detached
         } finally {

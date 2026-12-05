@@ -1,5 +1,8 @@
 package `in`.rahulja.vision202020.ui.breakui
 
+import android.content.Context
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -37,9 +40,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -67,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.ui.spokenTimeRemaining
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Strict mode requires an actual two-second hold, not a platform long-press (~500 ms). */
@@ -491,9 +498,27 @@ private fun BreakActionButtons(
 @Composable
 private fun SkipConfirmation(onConfirm: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val confirmTitle = stringResource(R.string.break_skip_confirm_title)
+    val context = LocalContext.current
+    val accessibilityManager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+
+    // Announce the confirmation pane when it appears
+    LaunchedEffect(Unit) {
+        if (accessibilityManager.isEnabled) {
+            // Small delay to ensure the pane is rendered before announcement
+            kotlinx.coroutines.delay(100)
+            val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_ANNOUNCEMENT)
+            event.text.add(confirmTitle)
+            event.className = "SkipConfirmation"
+            event.packageName = context.packageName
+            accessibilityManager.sendAccessibilityEvent(event)
+        }
+    }
+
     Column(
         // Announce the confirm to TalkBack when it replaces the action row.
-        modifier = modifier.semantics { paneTitle = confirmTitle },
+        // Make this pane important for accessibility so it gets focus and is not skipped.
+        modifier = modifier
+            .semantics { paneTitle = confirmTitle },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(

@@ -44,6 +44,7 @@ import `in`.rahulja.vision202020.ui.main.MainActivity
 import `in`.rahulja.vision202020.ui.text.TimerStatusText
 import `in`.rahulja.vision202020.ui.theme.VisionGlanceColorProviders
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 class VisionGlanceWidget : GlanceAppWidget() {
 
@@ -52,8 +53,10 @@ class VisionGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefsFlow = PreferencesRepositoryImpl(context.dataStore).preferencesFlow
         // Read the real strict flag up front so the first composition never assumes non-strict.
-        // A DataStore error must not fail provideGlance; fall back to defaults (cancellation still propagates).
-        val initialPrefs = runCatchingCancellable { prefsFlow.first() }.getOrDefault(UserPreferences())
+        // Use first() with timeout to avoid blocking provideGlance indefinitely (ANR risk on slow DataStore).
+        val initialPrefs = runCatchingCancellable<UserPreferences> {
+            withTimeoutOrNull(500L) { prefsFlow.first() } ?: UserPreferences()
+        }.getOrDefault(UserPreferences())
 
         provideContent {
             val status by VisionTimerService.timerStatus.collectAsState()

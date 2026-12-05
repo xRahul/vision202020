@@ -88,7 +88,8 @@ class BootReceiverTest {
     }
 
     @Test
-    fun packageReplacedSameBootRestores() {
+    fun packageReplacedDoesNotRestoreOnlyStartsFreshIfEnabled() {
+        setStartOnBoot(true)
         setBootCount(1)
         runBlocking { store.save(working(bootCount = 1)) }
 
@@ -96,7 +97,9 @@ class BootReceiverTest {
 
         val started = shadowOf(context as Application).nextStartedService
         assertNotNull(started)
-        assertEquals(VisionTimerService.ACTION_RESTORE, started.action)
+        // On MY_PACKAGE_REPLACED (app update, not reboot), we don't restore the old session.
+        // We start fresh with ACTION_START if startOnBoot is enabled.
+        assertEquals(VisionTimerService.ACTION_START, started.action)
     }
 
     @Test

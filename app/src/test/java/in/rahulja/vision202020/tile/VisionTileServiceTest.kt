@@ -6,7 +6,7 @@ import android.service.quicksettings.Tile
 import androidx.test.core.app.ApplicationProvider
 import `in`.rahulja.vision202020.domain.PauseReason
 import `in`.rahulja.vision202020.domain.TimerStatus
-import `in`.rahulja.vision202020.domain.VisionTimerStateHolder
+import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.ui.breakui.BreakActivity
 import io.mockk.mockk
 import io.mockk.verify
@@ -100,20 +100,37 @@ class VisionTileServiceTest {
         assertEquals("Rest: 18s", subtitle)
     }
 
-    private fun strictBreakTile(locked: Boolean): Triple<VisionTileService, MutableList<Intent>, MutableList<Boolean>> {
-        VisionTimerStateHolder.setState(
+    private class TestableTileService : VisionTileService() {
+        var shouldLock = false
+        var runUnlockedCallback: ((Runnable) -> Unit)? = null
+        var launchActivityCallback: ((Intent) -> Unit)? = null
+
+        override fun isDeviceLockedInternal(): Boolean = shouldLock
+
+        override fun runUnlockedInternal(action: Runnable) {
+            runUnlockedCallback?.invoke(action) ?: action.run()
+        }
+
+        override fun launchActivityInternal(intent: Intent) {
+            launchActivityCallback?.invoke(intent) ?: super.launchActivityInternal(intent)
+        }
+    }
+
+    private fun strictBreakTile(locked: Boolean): Triple<TestableTileService, MutableList<Intent>, MutableList<Boolean>> {
+        val controller = Robolectric.buildService(TestableTileService::class.java)
+        val tile = controller.create().startCommand(0, 1).get()
+        VisionTimerService.setTimerStateForTest(
             TimerStatus.RestBreak(remainingSeconds = 15, totalSeconds = 20, breakStartedTimestampMs = 1000L)
         )
-        val tile = Robolectric.setupService(VisionTileService::class.java)
         val launched = mutableListOf<Intent>()
         val unlocked = mutableListOf<Boolean>()
         tile.strictMode = true
-        tile.isDeviceLocked = { locked }
-        tile.runUnlocked = { action ->
+        tile.shouldLock = locked
+        tile.runUnlockedCallback = { action ->
             unlocked.add(true)
             action.run()
         }
-        tile.launchActivity = { launched.add(it) }
+        tile.launchActivityCallback = { launched.add(it) }
         return Triple(tile, launched, unlocked)
     }
 
@@ -126,7 +143,7 @@ class VisionTileServiceTest {
         assertEquals(1, launched.size)
         assertEquals(BreakActivity::class.java.name, launched[0].component?.className)
         assertTrue("unlock must not be requested when unlocked", unlocked.isEmpty())
-        VisionTimerStateHolder.setState(TimerStatus.Idle)
+        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
     }
 
     @Test
@@ -137,7 +154,7 @@ class VisionTileServiceTest {
 
         assertEquals(1, unlocked.size)
         assertNotNull(launched.singleOrNull())
-        VisionTimerStateHolder.setState(TimerStatus.Idle)
+        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
     }
 
     @Test
@@ -148,6 +165,6 @@ class VisionTileServiceTest {
         tile.onClick()
 
         assertFalse(launched.any { it.component?.className == BreakActivity::class.java.name })
-        VisionTimerStateHolder.setState(TimerStatus.Idle)
+        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
     }
 }

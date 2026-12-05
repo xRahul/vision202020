@@ -15,7 +15,7 @@ class SoundAlertHelper(private val context: Context) {
 
     init {
         try {
-            toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
+            toneGenerator = ToneGenerator(AudioManager.STREAM_ALARM, 80)
         } catch (e: Exception) {
             // Audio device unavailable or restricted
             Log.d("SoundAlertHelper", "ToneGenerator init failed", e)

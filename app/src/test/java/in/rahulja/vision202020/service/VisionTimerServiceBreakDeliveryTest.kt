@@ -15,7 +15,6 @@ import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.data.sessionDataStore
 import `in`.rahulja.vision202020.domain.SessionSnapshot
 import `in`.rahulja.vision202020.domain.TimerStatus
-import `in`.rahulja.vision202020.domain.VisionTimerStateHolder
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -40,7 +39,7 @@ class VisionTimerServiceBreakDeliveryTest {
     fun setUp() {
         Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 1)
         runBlocking { store.clear() }
-        VisionTimerStateHolder.setState(TimerStatus.Idle)
+        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
         ShadowSettings.setCanDrawOverlays(true)
     }
 
@@ -84,7 +83,7 @@ class VisionTimerServiceBreakDeliveryTest {
         }
         val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
         controller.create().startCommand(0, 1)
-        assertTrue(awaitCondition { VisionTimerStateHolder.state.value is TimerStatus.RestBreak })
+        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.RestBreak })
         shadowOf(Looper.getMainLooper()).idle()
         return controller.get()
     }
