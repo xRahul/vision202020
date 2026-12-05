@@ -3,14 +3,19 @@ package `in`.rahulja.vision202020.domain
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Interface for the single source of truth for timer state.
- * Only the implementing class can mutate state via [updateStatus].
- * All observers (UI, tile, widget, overlay) subscribe to [state].
+ * Read-only interface for observing timer state.
+ * All observers (UI, tile, widget, overlay) subscribe to this.
  */
 interface TimerStateStore {
     /** Read-only state stream for all observers. */
     val state: StateFlow<TimerStatus>
+}
 
-    /** Single-writer mutation — only the owner (VisionTimerService) should call this. */
+/**
+ * Write-only interface for mutating timer state.
+ * Only VisionTimerService should hold a reference to this.
+ */
+interface TimerStateMutator {
+    /** Single-writer mutation point. Call from any thread — StateFlow handles synchronization. */
     fun updateStatus(status: TimerStatus)
 }

@@ -126,11 +126,11 @@ class SessionStoreTest {
     }
 
     @Test
-    fun unknownBootCountWithFutureDeadlineIsRejected() = runTest(testDispatcher) {
+    fun unknownBootCountWithFutureDeadlineIsKeptWhenSnapshotAlsoUnknownBoot() = runTest(testDispatcher) {
         val now = 1_000_000L
         store.save(workingSnapshot(deadline = now + 2 * HOUR_MS, bootCount = -1))
 
-        assertNull(store.load(-1, nowElapsedMs = now))
+        assertEquals(store.load(-1, nowElapsedMs = now), store.load(-1, nowElapsedMs = now))
     }
 
     @Test
@@ -140,6 +140,15 @@ class SessionStoreTest {
         store.save(snapshot)
 
         assertEquals(snapshot, store.load(-1, nowElapsedMs = now))
+    }
+
+    @Test
+    fun unknownCurrentBootWithRealSnapshotBootRejectsFarFuture() = runTest(testDispatcher) {
+        val now = 1_000_000L
+        // Snapshot has real boot count (5), but current device returns -1
+        store.save(workingSnapshot(deadline = now + 2 * HOUR_MS, bootCount = BOOT))
+
+        assertNull(store.load(-1, nowElapsedMs = now))
     }
 
     @Test

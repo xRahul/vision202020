@@ -1,6 +1,7 @@
 package `in`.rahulja.vision202020.tile
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -25,7 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-class VisionTileService : TileService() {
+open class VisionTileService : TileService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var observerJob: Job? = null
@@ -35,11 +36,6 @@ class VisionTileService : TileService() {
 
     /** Latest strict-mode preference, collected while the tile is listening. */
     internal var strictMode = false
-
-    // Test seams for the system-bound TileService calls.
-    internal var isDeviceLocked: () -> Boolean = { isLocked }
-    internal var runUnlocked: (Runnable) -> Unit = { unlockAndRun(it) }
-    internal var launchActivity: (Intent) -> Unit = { collapseAndStart(it) }
 
     override fun onStartListening() {
         super.onStartListening()
@@ -70,18 +66,46 @@ class VisionTileService : TileService() {
         super.onClick()
         if (strictMode && VisionTimerService.timerStatus.value is TimerStatus.RestBreak) {
             // Strict mode: a tap must not skip. The break screen owns the hold-to-skip.
-            val openBreak = Runnable { launchActivity(BreakLauncher.intent(this)) }
-            if (isDeviceLocked()) runUnlocked(openBreak) else openBreak.run()
+            val openBreak = Runnable { launchActivityInternal(BreakLauncher.intent(this)) }
+            if (isDeviceLockedInternal()) runUnlockedInternal(openBreak) else openBreak.run()
             return
         }
         if (!VisionTimerService.toggle(applicationContext)) {
+            // Foreground service start denied: update tile to INACTIVE immediately, then open MainActivity.
+            qsTile?.apply {
+                state = Tile.STATE_INACTIVE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    subtitle = getString(R.string.tile_tap_to_start)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    contentDescription = getString(R.string.tile_tap_to_start)
+                }
+                updateTile()
+            }
             openMainActivity()
         }
     }
 
     /** Fallback when the foreground-service start is denied: let the user act from the app. */
     private fun openMainActivity() {
-        launchActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        launchActivityInternal(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Check if device is locked (keyguard showing). Overridable for testing. */
+    protected open fun isDeviceLockedInternal(): Boolean {
+        val km = getSystemService(KeyguardManager::class.java)
+        return km.isKeyguardLocked
+    }
+
+    /** Run action after unlocking if needed. Overridable for testing. */
+    protected open fun runUnlockedInternal(action: Runnable) {
+        // In production, just run the action. Tests can override.
+        action.run()
+    }
+
+    /** Launch activity and collapse QS. Overridable for testing. */
+    protected open fun launchActivityInternal(intent: Intent) {
+        collapseAndStart(intent)
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated") // Intent overload only runs below API 34.
@@ -122,6 +146,8 @@ class VisionTileService : TileService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 tile.stateDescription = subtitle
             }
+            // Set contentDescription for TalkBack accessibility
+            tile.contentDescription = subtitle
             tile.updateTile()
         }
     }

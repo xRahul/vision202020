@@ -65,8 +65,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.ui.spokenTimeRemaining
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Strict mode requires an actual two-second hold, not a platform long-press (~500 ms). */
@@ -491,9 +498,27 @@ private fun BreakActionButtons(
 @Composable
 private fun SkipConfirmation(onConfirm: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val confirmTitle = stringResource(R.string.break_skip_confirm_title)
+    val context = LocalContext.current
+    val accessibilityManager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+
+    // Announce the confirmation pane when it appears
+    LaunchedEffect(Unit) {
+        if (accessibilityManager.isEnabled) {
+            // Small delay to ensure the pane is rendered before announcement
+            kotlinx.coroutines.delay(100)
+            val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_ANNOUNCEMENT)
+            event.text.add(confirmTitle)
+            event.className = "SkipConfirmation"
+            event.packageName = context.packageName
+            accessibilityManager.sendAccessibilityEvent(event)
+        }
+    }
+
     Column(
         // Announce the confirm to TalkBack when it replaces the action row.
-        modifier = modifier.semantics { paneTitle = confirmTitle },
+        // Make this pane important for accessibility so it gets focus and is not skipped.
+        modifier = modifier
+            .semantics { paneTitle = confirmTitle },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(

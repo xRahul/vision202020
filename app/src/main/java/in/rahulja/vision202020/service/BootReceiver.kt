@@ -58,10 +58,9 @@ open class BootReceiver : BroadcastReceiver() {
                 VisionTimerService.start(context)
             }
         } else if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            val snapshot = runCatchingCancellable { sessionStore.load(context.currentBootCount()) }.getOrNull()
-            if (snapshot?.isResumable == true) {
-                VisionTimerService.restore(context)
-            } else if (prefs.startOnBoot) {
+            // App updated, not rebooted: boot count hasn't incremented. Don't restore the session
+            // from the old boot — just start fresh if startOnBoot is enabled.
+            if (prefs.startOnBoot) {
                 VisionTimerService.start(context)
             }
         }

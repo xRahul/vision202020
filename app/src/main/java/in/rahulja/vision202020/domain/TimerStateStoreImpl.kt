@@ -4,11 +4,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Default implementation of [TimerStateStore].
+ * Default implementation of [TimerStateStore] and [TimerStateMutator].
  * Enforces single-writer pattern: only [updateStatus] can mutate state.
  * Safe for multi-threaded access via StateFlow's thread-safe updates.
  */
-class TimerStateStoreImpl : TimerStateStore {
+class TimerStateStoreImpl : TimerStateStore, TimerStateMutator {
 
     private val _state = MutableStateFlow<TimerStatus>(TimerStatus.Idle)
     override val state: StateFlow<TimerStatus> = _state

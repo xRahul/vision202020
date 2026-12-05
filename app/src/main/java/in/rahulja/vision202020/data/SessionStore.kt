@@ -25,15 +25,20 @@ class SessionStore(private val dataStore: DataStore<Preferences>) {
      * Returns the saved session only if it belongs to the current boot. When the boot count is
      * unavailable (-1) a deadline far ahead of elapsedRealtime, or a screen-off time ahead of it,
      * means the clock restarted.
+     *
+     * If the snapshot was also saved with bootCount == -1 (device doesn't support boot count),
+     * we trust its deadline — the far-future heuristic only applies when the snapshot has a real
+     * boot count but the current device doesn't. However, a future screenOffAtMs is always
+     * treated as corruption (clock restart or bad data) regardless of boot count.
      */
     suspend fun load(currentBootCount: Int, nowElapsedMs: Long = SystemClock.elapsedRealtime()): SessionSnapshot? {
         val raw = dataStore.data.first()[Keys.SESSION]
         val snapshot = SessionSnapshotCodec.decode(raw) ?: return null
         if (snapshot.bootCount != currentBootCount) return null
-        // Unknown boot: a deadline far ahead, or a screen-off time in the future, means the clock restarted.
-        if ((currentBootCount == -1 || snapshot.bootCount == -1) &&
-            (snapshot.farFuture(nowElapsedMs) || snapshot.screenOffAtMs > nowElapsedMs)
-        ) {
+        // A screen-off time in the future is always impossible — clock restarted or data corrupt.
+        if (snapshot.screenOffAtMs > nowElapsedMs) return null
+        // Far-future deadline heuristic: only when snapshot has real boot count but current doesn't.
+        if (currentBootCount == -1 && snapshot.bootCount != -1 && snapshot.farFuture(nowElapsedMs)) {
             return null
         }
         return snapshot

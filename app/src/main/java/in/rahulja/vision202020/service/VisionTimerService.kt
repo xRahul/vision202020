@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.glance.appwidget.updateAll
@@ -26,6 +27,7 @@ import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.data.sessionDataStore
 import `in`.rahulja.vision202020.domain.PauseReason
 import `in`.rahulja.vision202020.domain.SessionSnapshot
+import `in`.rahulja.vision202020.domain.TimerStateMutator
 import `in`.rahulja.vision202020.domain.TimerStateStore
 import `in`.rahulja.vision202020.domain.TimerStateStoreImpl
 import `in`.rahulja.vision202020.domain.TimerStatus
@@ -33,12 +35,14 @@ import `in`.rahulja.vision202020.domain.VisionTimerEngine
 import `in`.rahulja.vision202020.domain.sessionKey
 import `in`.rahulja.vision202020.overlay.OverlayManager
 import `in`.rahulja.vision202020.widget.VisionGlanceWidget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -56,6 +60,7 @@ class VisionTimerService : Service() {
     internal var restoreJob: Job? = null
 
     /** Test seam: lets a test hold the restore open to prove nothing stops the service meanwhile. */
+    @VisibleForTesting
     internal var beforeRestoreLoad: (suspend () -> Unit)? = null
 
     private lateinit var notificationHelper: NotificationHelper
@@ -65,7 +70,10 @@ class VisionTimerService : Service() {
     private lateinit var engine: VisionTimerEngine
     private lateinit var screenReceiver: ScreenStateReceiver
     private lateinit var sessionStore: SessionStore
+    /** Read-only state for observers (UI, tile, widget, overlay). */
     internal lateinit var timerStateStore: TimerStateStore
+    /** Write-only mutator for the service. */
+    private lateinit var timerStateMutator: TimerStateMutator
 
     private var currentPrefs = UserPreferences()
     private var previousStatus: TimerStatus? = null
@@ -94,7 +102,9 @@ class VisionTimerService : Service() {
         val repo = PreferencesRepositoryImpl(applicationContext.dataStore)
         sessionStore = SessionStore(applicationContext.sessionDataStore)
         engine = VisionTimerEngine(currentPrefs)
-        timerStateStore = instanceTimerStateStore as TimerStateStoreImpl
+        val storeImpl = instanceTimerStateStore as TimerStateStoreImpl
+        timerStateStore = storeImpl
+        timerStateMutator = storeImpl
         engine.onBreakCompleted = { audible ->
             if (audible) {
                 soundAlertHelper.playBreakEnded(currentPrefs.soundEnabled, currentPrefs.vibrationEnabled)
@@ -129,7 +139,7 @@ class VisionTimerService : Service() {
 
         serviceScope.launch {
             engine.state.collect { status ->
-                timerStateStore.updateStatus(status)
+                timerStateMutator.updateStatus(status)
                 handleStateChange(status)
             }
         }
@@ -331,7 +341,7 @@ class VisionTimerService : Service() {
         engine.stop()
         // Publish Idle synchronously so widget/UI render the stopped state even though
         // the state collector is cancelled in onDestroy.
-        timerStateStore.updateStatus(TimerStatus.Idle)
+        timerStateMutator.updateStatus(TimerStatus.Idle)
         overlayManager.dismissOverlay()
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -426,11 +436,16 @@ class VisionTimerService : Service() {
             if (snapshot == null || !snapshot.isResumable) {
                 // A toggle waiting on this restore will start a fresh session; keep the service alive for it.
                 if (pendingToggles > 0) return@launch
-                // Nothing to resume: drop the foreground notification a RESTORE start posted.
-                sessionStopped = true
+                // Nothing to resume: transition to Idle, remove foreground notification, but keep service
+                // alive for explicit user actions (tile/widget) without a foreground notification.
+                engine.restore(SessionSnapshot(TimerStatus.Idle, isSessionActive = false, bootCount = currentBootCount(), screenOffAtMs = 0L))
+                currentPrefs = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
+                    .getOrDefault(currentPrefs)
+                engine.updatePreferences(currentPrefs)
+                syncInteractiveState()
+                // Remove foreground notification since there's no active session
                 foregroundStarted = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
                 return@launch
             }
             engine.restore(snapshot)
@@ -555,14 +570,23 @@ class VisionTimerService : Service() {
     override fun onDestroy() {
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
-        notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
-        screenReceiver.unregister(this)
-        overlayManager.dismissOverlay()
-        soundAlertHelper.release()
-        stopTicker()
+        // Cancel all child coroutines; cancel() is cooperative but we also launch a cleanup
+        // on IO dispatcher to handle any blocking calls that may not yield immediately.
         serviceScope.cancel()
-        timerStateStore.updateStatus(TimerStatus.Idle)
+        applicationScope.launch(Dispatchers.IO) {
+            try {
+                ensureActive()
+                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
+                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+                screenReceiver.unregister(this@VisionTimerService)
+                overlayManager.dismissOverlay()
+                soundAlertHelper.release()
+                stopTicker()
+                timerStateMutator.updateStatus(TimerStatus.Idle)
+            } catch (e: CancellationException) {
+                // Expected when applicationScope is cancelled; ignore.
+            }
+        }
         super.onDestroy()
     }
 
@@ -593,8 +617,9 @@ class VisionTimerService : Service() {
             get() = instanceTimerStateStore.state
 
         /** Test-only: directly set the timer state (bypasses engine). */
+        @VisibleForTesting
         fun setTimerStateForTest(status: TimerStatus) {
-            instanceTimerStateStore.updateStatus(status)
+            (instanceTimerStateStore as TimerStateMutator).updateStatus(status)
         }
 
         fun start(context: Context) = send(context, ACTION_START)

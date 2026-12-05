@@ -117,7 +117,7 @@ class OverlayManagerTest {
     fun settingsChangeWhileShowingUpdatesContent() {
         ShadowSettings.setCanDrawOverlays(true)
         overlayManager.showBreakOverlay(remainingSeconds = 20, onSkip = {}, onSnooze = {})
-        assertFalse(overlayManager.strictModeState.value)
+        assertFalse(overlayManager.strictModeFlow.value)
 
         overlayManager.showBreakOverlay(
             remainingSeconds = 12,
@@ -128,10 +128,10 @@ class OverlayManagerTest {
             onSnooze = {}
         )
 
-        assertTrue(overlayManager.strictModeState.value)
-        assertEquals(9, overlayManager.snoozeMinutesState.intValue)
-        assertEquals(AppThemeMode.LIGHT, overlayManager.appThemeState.value)
-        assertEquals(12, overlayManager.remainingSecondsState.intValue)
+        assertTrue(overlayManager.strictModeFlow.value)
+        assertEquals(9, overlayManager.snoozeMinutesFlow.value)
+        assertEquals(AppThemeMode.LIGHT, overlayManager.appThemeFlow.value)
+        assertEquals(12, overlayManager.remainingSecondsFlow.value)
     }
 
     @Test
