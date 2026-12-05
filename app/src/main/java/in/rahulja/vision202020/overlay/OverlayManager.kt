@@ -111,8 +111,7 @@ class OverlayManager(private val context: Context) {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -179,7 +178,7 @@ class OverlayManager(private val context: Context) {
     }
 
     fun onConfigurationChanged(newConfig: Configuration) {
-        if (!_isShowing || overlayView == null) return
+        if (!_isShowing || overlayView == null || !canDrawOverlays()) return
         try {
             overlayView?.let { view ->
                 windowManager.updateViewLayout(view, view.layoutParams)
@@ -198,7 +197,9 @@ class OverlayManager(private val context: Context) {
                 handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
             }
             (overlayView as? ComposeView)?.disposeComposition()
-            overlayView?.let { windowManager.removeViewImmediate(it) }
+            if (canDrawOverlays()) {
+                overlayView?.let { windowManager.removeViewImmediate(it) }
+            }
         } catch (e: IllegalArgumentException) {
             // Already detached
         } finally {

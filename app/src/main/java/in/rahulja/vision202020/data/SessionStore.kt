@@ -74,7 +74,11 @@ class SessionStore(private val dataStore: DataStore<Preferences>) {
     }
 
     private companion object {
-        const val MAX_AHEAD_MS = 3_600_000L
+        // Derived from PreferenceLimits.WORK_MINUTES.max (30 min) plus margin for
+        // clock drift (NTP slew, manual clock change) and restore latency after boot.
+        // If boot count is unknown (-1) but snapshot has a real boot count, a deadline
+        // beyond this limit indicates clock corruption.
+        const val MAX_AHEAD_MS = 45 * 60 * 1000L
     }
 
     private object Keys {

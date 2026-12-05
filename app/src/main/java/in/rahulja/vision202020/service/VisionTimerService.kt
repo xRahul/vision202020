@@ -293,6 +293,8 @@ class VisionTimerService : Service() {
 
     /** Stops the service when no session is live and no command is waiting. Returns whether it stopped. */
     private fun stopIfNoSession(): Boolean {
+        // Don't stop while restore is still deciding — it may load a valid session.
+        if (restoreJob?.isActive == true) return false
         if (pendingToggles > 0 || engine.isSessionActive || engine.state.value !is TimerStatus.Idle) return false
         sessionStopped = true
         foregroundStarted = false
@@ -435,26 +437,21 @@ class VisionTimerService : Service() {
             beforeRestoreLoad?.invoke()
             val snapshot = runCatchingCancellable { sessionStore.load(currentBootCount()) }.getOrNull()
             if (explicitCommandReceived) return@launch
+            val prefs = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
+                .getOrDefault(currentPrefs)
             if (snapshot == null || !snapshot.isResumable) {
                 // A toggle waiting on this restore will start a fresh session; keep the service alive for it.
                 if (pendingToggles > 0) return@launch
-                // Nothing to resume: transition to Idle, remove foreground notification, but keep service
-                // alive for explicit user actions (tile/widget) without a foreground notification.
-                engine.restore(
-                    SessionSnapshot(TimerStatus.Idle, isSessionActive = false, bootCount = currentBootCount(), screenOffAtMs = 0L)
-                )
-                currentPrefs = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
-                    .getOrDefault(currentPrefs)
-                engine.updatePreferences(currentPrefs)
-                syncInteractiveState()
-                // Remove foreground notification since there's no active session
+                // Nothing to resume and no pending commands: stop the service.
+                // Tile/widget can start it again via startForegroundService.
+                sessionStopped = true
                 foregroundStarted = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
                 return@launch
             }
             engine.restore(snapshot)
-            currentPrefs = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
-                .getOrDefault(currentPrefs)
+            currentPrefs = prefs
             engine.updatePreferences(currentPrefs)
             syncInteractiveState()
             if (!startForegroundServiceWithNotification()) return@launch

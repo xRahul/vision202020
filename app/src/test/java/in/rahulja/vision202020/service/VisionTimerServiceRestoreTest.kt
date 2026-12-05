@@ -179,15 +179,14 @@ class VisionTimerServiceRestoreTest {
     }
 
     @Test
-    fun restoreWithNothingToResumeTransitionsToIdleAndStaysAlive() {
+    fun restoreWithNothingToResumeStopsService() {
         val controller = Robolectric.buildService(VisionTimerService::class.java, restoreIntent())
         val service = controller.create().startCommand(0, 1).get()
 
         val idle = awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Idle }
+        val stopped = awaitCondition { shadowOf(service).isStoppedBySelf }
 
         assertTrue("service should transition to Idle", idle)
-        assertFalse("service should NOT stop itself", shadowOf(service).isStoppedBySelf)
-        // Notification should be removed since there's no active session
-        assertTrue(shadowOf(service).notificationShouldRemoved)
+        assertTrue("service should stop itself when nothing to resume", stopped)
     }
 }

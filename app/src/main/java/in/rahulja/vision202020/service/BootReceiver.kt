@@ -46,14 +46,12 @@ open class BootReceiver : BroadcastReceiver() {
 
     internal open suspend fun handle(context: Context, action: String) {
         val sessionStore = SessionStore(context.applicationContext.sessionDataStore)
+        val repository = PreferencesRepositoryImpl(context.applicationContext.dataStore)
+        val prefs = repository.preferencesFlow.first()
         if (action == Intent.ACTION_BOOT_COMPLETED) {
             // elapsedRealtime restarted: any saved session is from the previous boot. Clear it
             // on the shared write lane so no older save can land after the clear.
             withContext(SessionWriteLane.dispatcher) { runCatchingCancellable { sessionStore.clear() } }
-        }
-        val repository = PreferencesRepositoryImpl(context.applicationContext.dataStore)
-        val prefs = repository.preferencesFlow.first()
-        if (action == Intent.ACTION_BOOT_COMPLETED) {
             if (prefs.startOnBoot) {
                 VisionTimerService.start(context)
             }

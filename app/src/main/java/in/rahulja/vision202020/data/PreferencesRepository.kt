@@ -1,6 +1,7 @@
 package `in`.rahulja.vision202020.data
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -32,6 +33,10 @@ interface PreferencesRepository {
 
 class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) : PreferencesRepository {
 
+    private companion object {
+        const val TAG = "PreferencesRepository"
+    }
+
     private object PreferencesKeys {
         val WORK_DURATION_MINUTES = intPreferencesKey("work_duration_minutes")
         val REST_DURATION_SECONDS = intPreferencesKey("rest_duration_seconds")
@@ -48,6 +53,7 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
     override val preferencesFlow: Flow<UserPreferences> = dataStore.data
         .catch { exception ->
             if (exception is IOException) {
+                Log.e(TAG, "DataStore read failed; emitting empty preferences", exception)
                 emit(emptyPreferences())
             } else {
                 throw exception

@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -39,6 +40,14 @@ open class VisionTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        // Eagerly populate strict mode from prefs so onClick() sees it even if the flow
+        // hasn't emitted yet (race on first tap after reboot).
+        serviceScope.launch {
+            PreferencesRepositoryImpl(applicationContext.dataStore)
+                .preferencesFlow
+                .first()
+                .let { strictMode = it.strictMode }
+        }
         observerJob?.cancel()
         observerJob = serviceScope.launch {
             VisionTimerService.timerStatus.collect { status ->
@@ -66,7 +75,7 @@ open class VisionTileService : TileService() {
         super.onClick()
         if (strictMode && VisionTimerService.timerStatus.value is TimerStatus.RestBreak) {
             // Strict mode: a tap must not skip. The break screen owns the hold-to-skip.
-            val openBreak = Runnable { launchActivityInternal(BreakLauncher.intent(this)) }
+            val openBreak = Runnable { launchActivityInternal(BreakLauncher.intent(this@VisionTileService)) }
             if (isDeviceLockedInternal()) runUnlockedInternal(openBreak) else openBreak.run()
             return
         }

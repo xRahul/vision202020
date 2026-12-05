@@ -290,5 +290,5 @@ class VisionTimerEngine(private var prefs: UserPreferences, private val timeProv
         }
     }
 
-    private fun ceilSeconds(ms: Long): Int = (ms / 1000L).toInt()
+    private fun ceilSeconds(ms: Long): Int = ((ms + 999L) / 1000L).toInt()
 }
