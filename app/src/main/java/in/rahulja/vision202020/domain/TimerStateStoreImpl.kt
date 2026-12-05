@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.StateFlow
  * Enforces single-writer pattern: only [updateStatus] can mutate state.
  * Safe for multi-threaded access via StateFlow's thread-safe updates.
  */
-class TimerStateStoreImpl : TimerStateStore, TimerStateMutator {
+class TimerStateStoreImpl :
+    TimerStateStore,
+    TimerStateMutator {
 
     private val _state = MutableStateFlow<TimerStatus>(TimerStatus.Idle)
     override val state: StateFlow<TimerStatus> = _state

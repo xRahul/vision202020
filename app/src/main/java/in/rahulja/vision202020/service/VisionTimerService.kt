@@ -70,8 +70,10 @@ class VisionTimerService : Service() {
     private lateinit var engine: VisionTimerEngine
     private lateinit var screenReceiver: ScreenStateReceiver
     private lateinit var sessionStore: SessionStore
+
     /** Read-only state for observers (UI, tile, widget, overlay). */
     internal lateinit var timerStateStore: TimerStateStore
+
     /** Write-only mutator for the service. */
     private lateinit var timerStateMutator: TimerStateMutator
 
@@ -438,7 +440,9 @@ class VisionTimerService : Service() {
                 if (pendingToggles > 0) return@launch
                 // Nothing to resume: transition to Idle, remove foreground notification, but keep service
                 // alive for explicit user actions (tile/widget) without a foreground notification.
-                engine.restore(SessionSnapshot(TimerStatus.Idle, isSessionActive = false, bootCount = currentBootCount(), screenOffAtMs = 0L))
+                engine.restore(
+                    SessionSnapshot(TimerStatus.Idle, isSessionActive = false, bootCount = currentBootCount(), screenOffAtMs = 0L)
+                )
                 currentPrefs = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
                     .getOrDefault(currentPrefs)
                 engine.updatePreferences(currentPrefs)
