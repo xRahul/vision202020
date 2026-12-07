@@ -399,6 +399,16 @@ private fun BreakActionButtons(
     val holdSkipLabel = stringResource(R.string.break_hold_skip)
     val skipActionLabel = stringResource(R.string.break_skip_action)
     var confirmingSkip by remember { mutableStateOf(false) }
+    var pendingSkip by remember { mutableStateOf(false) }
+
+    // Defer skip until after pointer handler completes to avoid double-resume
+    // of Compose's pointerAwaiter (upstream bug: not nulled after timeout resume)
+    LaunchedEffect(pendingSkip) {
+        if (pendingSkip) {
+            pendingSkip = false
+            currentOnSkip()
+        }
+    }
 
     if (confirmingSkip) {
         // Inline instead of a Dialog: the overlay window has no activity token for a dialog window.
@@ -461,7 +471,7 @@ private fun BreakActionButtons(
                             }
                             currentOnHoldingChanged(false)
                             // Timeout expired while still pressed: a real 2s hold.
-                            if (released == null) currentOnSkip()
+                            if (released == null) pendingSkip = true
                         }
                     }
                     .padding(horizontal = 20.dp),
