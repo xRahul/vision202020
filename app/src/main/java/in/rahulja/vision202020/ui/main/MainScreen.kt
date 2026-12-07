@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -116,7 +119,8 @@ fun MainScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding),
+            contentAlignment = Alignment.Center
         ) {
             if (maxWidth > maxHeight) {
                 TimerContent(
@@ -242,6 +246,7 @@ private fun TimerContent(
         Row(
             modifier = modifier
                 .fillMaxSize()
+                .widthIn(max = 840.dp)
                 .verticalScroll(rememberScrollState())
                 .defaultMinSize(minHeight = maxHeight)
                 .padding(horizontal = 24.dp, vertical = 8.dp),
@@ -274,7 +279,8 @@ private fun TimerContent(
     } else {
         Column(
             modifier = modifier
-                .fillMaxSize()
+                .fillMaxHeight()
+                .widthIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
                 .defaultMinSize(minHeight = maxHeight)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -392,8 +398,10 @@ private fun TimerProgressCircle(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = subtitleString,
+                modifier = Modifier.width(indicatorSize * 0.75f),
                 fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -412,7 +420,8 @@ private fun TimerActionControls(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         when (status) {
             is TimerStatus.Idle -> {
@@ -425,7 +434,7 @@ private fun TimerActionControls(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .heightIn(min = 54.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
@@ -443,10 +452,9 @@ private fun TimerActionControls(
             }
 
             is TimerStatus.Working -> {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (status.isScreenPaused) {
                         Button(
@@ -456,7 +464,7 @@ private fun TimerActionControls(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            modifier = Modifier.weight(1f).height(50.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
@@ -467,7 +475,8 @@ private fun TimerActionControls(
                             Text(
                                 stringResource(R.string.action_resume),
                                 color = MaterialTheme.colorScheme.onPrimary,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     } else {
@@ -478,7 +487,7 @@ private fun TimerActionControls(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
-                            modifier = Modifier.weight(1f).height(50.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Pause,
@@ -489,7 +498,8 @@ private fun TimerActionControls(
                             Text(
                                 stringResource(R.string.action_pause),
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -500,18 +510,25 @@ private fun TimerActionControls(
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.primary
                         ),
-                        modifier = Modifier.weight(1f).height(50.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text(
                             stringResource(R.string.action_take_break),
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
+                }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     IconButton(
                         onClick = onReset,
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
@@ -525,7 +542,7 @@ private fun TimerActionControls(
                     IconButton(
                         onClick = onStop,
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
@@ -543,7 +560,7 @@ private fun TimerActionControls(
                     onClick = onStop,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                 ) {
                     Text(
                         stringResource(R.string.action_stop_session),

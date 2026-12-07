@@ -22,7 +22,7 @@ val DarkSurface = Color(0xFF1E293B)
 val DarkSurfaceVariant = Color(0xFF334155)
 val DarkOnBackground = Color(0xFFF8FAFC)
 val DarkOnSurface = Color(0xFFF8FAFC)
-val DarkOnSurfaceVariant = Color(0xFF94A3B8)
+val DarkOnSurfaceVariant = Color(0xFFCBD5E1)
 val DarkOutline = Color(0xFF475569)
 
 // OLED Pure Black Palette
