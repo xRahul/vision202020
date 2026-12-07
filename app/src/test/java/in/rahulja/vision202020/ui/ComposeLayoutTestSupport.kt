@@ -16,11 +16,7 @@ import org.junit.Assert.assertTrue
  * node narrower than the text needs.
  */
 @OptIn(ExperimentalTextApi::class)
-fun ComposeTestRule.assertLabelFitsOnOneLine(
-    label: String,
-    style: TextStyle,
-    measurer: TextMeasurer
-) {
+fun ComposeTestRule.assertLabelFitsOnOneLine(label: String, style: TextStyle, measurer: TextMeasurer) {
     val naturalWidth = measurer.measure(AnnotatedString(label), style).size.width
     val labelNode = onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
     assertTrue(
@@ -30,11 +26,7 @@ fun ComposeTestRule.assertLabelFitsOnOneLine(
     )
 }
 
-fun ComposeTestRule.assertTouchTargetAtLeast(
-    node: SemanticsNodeInteraction,
-    description: String,
-    minDp: Int = 48
-) {
+fun ComposeTestRule.assertTouchTargetAtLeast(node: SemanticsNodeInteraction, description: String, minDp: Int = 48) {
     val semantics = node.fetchSemanticsNode()
     val minPx = with(density) { minDp.dp.toPx() }
     assertTrue(
