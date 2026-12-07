@@ -1,0 +1,1 @@
+- wrap timer actions instead of splitting labels
