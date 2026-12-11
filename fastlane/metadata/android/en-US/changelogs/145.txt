@@ -1,0 +1,9 @@
+- render unknown version fallback correctly
+- report preference write failures
+- report denied timer actions
+- expose stable countdown and labeled switches
+- persist screen-off transitions in every active state
+- preserve enforcement during preference read failures
+- restore fallback and synchronize break content
+- recheck explicit commands after preference restore
+- make destruction main-thread and instance safe
