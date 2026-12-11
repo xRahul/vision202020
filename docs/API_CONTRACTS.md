@@ -43,11 +43,11 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 | `Snoozed` | `remainingSeconds: Int`, `totalSeconds: Int`, `deadlineTimestampMs: Long` (elapsedRealtime) | `SNOOZE` |
 
 **Subscription semantics:**
-- `subscriptionCount == 0` → service may stop foreground (after grace period)
+- No subscription-count lifecycle exists (zero `subscriptionCount` in src): the service never stops because observers reach zero. It stops only on restore failure (no resumable snapshot and no pending command → `stopSelf()`), explicit `STOP`, or timer-stop teardown
 - Replay: `1` — new subscribers receive latest state immediately
 - No backpressure — UI must handle rapid emissions (tick = 1s)
 
-**Error handling:** StateFlow never errors. Invalid internal state → logs + emits `Idle`.
+**Error handling:** StateFlow never errors.
 
 **Versioning:** `TimerStatus` is sealed — new states are non-breaking additions. Fields append-only with defaults.
 
@@ -60,8 +60,8 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 
 | Callback | Trigger | Contract Action |
 |----------|---------|-----------------|
-| `onTileAdded()` | User adds tile | Register StateFlow subscription; update tile UI |
-| `onTileRemoved()` | User removes tile | Unsubscribe; release resources |
+| `onTileAdded()` | User adds tile | No override in code (platform default; subscription happens in `onStartListening()` only) |
+| `onTileRemoved()` | User removes tile | No override in code (platform default) |
 | `onStartListening()` | Tile becomes visible | Subscribe to StateFlow; push current state |
 | `onStopListening()` | Tile hidden | Unsubscribe |
 | `onClick()` | User taps tile | Dispatch `TOGGLE` intent to service |
@@ -76,7 +76,7 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 | `RestBreak` | Rest + remaining | `ic_stat_vision` | `STATE_ACTIVE` |
 | `Snoozed` | Snoozed + time left | `ic_stat_vision` | `STATE_ACTIVE` |
 
-**Error handling:** Exceptions in callbacks → log + show "Error" tile state (inactive). Never crash host.
+**Error handling:** There is no "Error" tile state (tile mapping has only `STATE_ACTIVE`/`STATE_INACTIVE`). A prefs-read failure in the strict-mode collector fails closed (`strictMode = true`).
 
 **Versioning:** Tile API is Android platform-defined. Service intent actions (Section 1) are the extension point.
 
@@ -194,9 +194,9 @@ None. The activity reads the current state from `VisionTimerService.timerStatus`
 
 None — `BreakActivity` never calls `setResult`; outcomes go through service actions (`COMPLETE_BREAK` / `SNOOZE`).
 
-**Error handling:** Uncaught exceptions → `finish()` + log. Service receives no callback — timer continues via StateFlow.
+**Error handling:** There is no uncaught-exception → `finish()` handler. A prefs-flow failure falls back to strict-safe defaults (`UserPreferences(strictMode = true)`); the cold-start guard finishes only when no `RestBreak` is observed within 2 s. Service completion goes through actions, not activity results.
 
-**Versioning:** Intent extras optional with defaults. Result codes stable. New extras append-only.
+**Versioning:** No intent extras and no result codes (see above); new service actions append-only.
 
 ---
 
@@ -206,31 +206,19 @@ None — `BreakActivity` never calls `setResult`; outcomes go through service ac
 
 | Contract | Min API | Target API | Deprecation Policy |
 |----------|---------|------------|-------------------|
-| Service Intents | 24 | 34 | Never remove actions; only add |
-| StateFlow | 24 | 34 | Sealed interface — new states OK |
-| Tile Service | 24 | 34 | Platform-defined |
-| Glance Widget | 24 | 34 | Layout versioned via widget info |
-| Notifications | 24 | 34 | Channel stable; actions via intents |
-| Overlay Manager | 24 | 34 | Permission gated; fallback to Activity |
-| BreakActivity | 24 | 34 | Intent extras append-only |
+| Service Intents | 26 | 36 | Never remove actions; only add |
+| StateFlow | 26 | 36 | Sealed interface — new states OK |
+| Tile Service | 26 | 36 | Platform-defined |
+| Glance Widget | 26 | 36 | Layout versioned via widget info |
+| Notifications | 26 | 36 | Channel stable; actions via intents |
+| Overlay Manager | 26 | 36 | Permission gated; fallback to break notification |
+| BreakActivity | 26 | 36 | No extras/result codes; state + prefs read from service/DataStore |
 
 ### Error Propagation
 
-- **Service layer:** Never throws — logs + emits safe state (`Idle`)
-- **UI layer (Tile/Widget/Overlay/Activity):** Catch all → log + fallback UI
-- **System callbacks:** Never crash host process
+- **Service layer:** Handler failures are caught (`runCatchingCancellable`) and logged under component tags; the service does not emit a synthetic `Idle` on handler errors
+- **UI surfaces:** Each surface has its own fail-safe, not a shared catch-all: tile/widget prefs failures fail closed to strict defaults, overlay falls back to the break notification, `BreakActivity` falls back to strict-safe prefs
 
 ### Observability
 
-All contract entry/exit points emit structured logs:
-```
-[Contract] Action=START durationSec=1200 correlationId=abc123
-[Contract] StateFlow.emit Running(remainingSec=1200, cycle=1)
-[Contract] Tile.onClick → TOGGLE
-[Contract] Widget.provideGlance Running→Pause button
-[Contract] Notification.action PAUSE
-[Contract] Overlay.showBreakOverlay strictMode=false
-[Contract] BreakActivity.finish result=OK
-```
-
-Correlation ID flows across contracts for end-to-end tracing.
+Components log failures with Android `Log` under component tags (e.g. tile/widget prefs-read failures fail closed to strict defaults). There are no `[Contract]` structured logs and no correlation IDs anywhere in code (grep-verified: zero `[Contract]` / `correlationId` strings in `app/src/main`).

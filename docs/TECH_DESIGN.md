@@ -64,7 +64,7 @@ enum class PauseReason { NONE, MANUAL, SCREEN_OFF }
 
 | From → To | Trigger |
 |-----------|---------|
-| `Idle → Working` | `start()`, `restore(active)`, `onScreenOn()` (idle) |
+| `Idle → Working` | `start()`, `restore(snapshot)` (installs any snapshot status; the service gates on `isResumable`), `onScreenOn()` (idle) |
 | `Working → Working(paused)` | `pause()` (MANUAL), `onScreenOff()` (SCREEN_OFF) |
 | `Working(paused) → Working` | `resume()` (MANUAL), `onScreenOn()` (SCREEN_OFF, under threshold) |
 | `Working → RestBreak` | `tickSecond()` deadline hit, `triggerBreak()`, `updatePreferences()` reduction |
@@ -123,7 +123,7 @@ Clamped at read **and** write via `PreferenceLimits`.
 - **Actions** (intent `action`): `START`, `RESTORE`, `PAUSE`, `RESUME`, `RESET`, `STOP`, `SNOOZE`, `TRIGGER_BREAK`, `COMPLETE_BREAK`, `TOGGLE`.
 - **Ticker**: Coroutine (`serviceScope`) firing `engine.tickSecond()` every 1000 ms via `delay(1000)`. The timer notification is rebuilt only when its key (including `remainingSeconds`) changes (~1 s while running); widget `updateAll` is throttled to 5 s.
 - **Screen receiver**: `ScreenStateReceiver` → `engine.onScreenOff/On()`.
-- **Overlay**: `OverlayManager.showBreakOverlay()` on break start (if `enforcementMode == BLOCKER_OVERLAY` and permission granted).
+- **Overlay**: `OverlayManager.showBreakOverlay()` on break start (if `enforcementMode == BLOCKER_OVERLAY`, overlay permission granted, **and the keyguard is not locked** — while locked, the full-screen break notification delivers the break instead).
 - **Notifications**: `NotificationHelper.buildTimerNotification()` (ongoing, low importance) + `buildBreakAlertNotification()` (high, full-screen intent to `BreakActivity`).
 - **Widget updates**: `VisionGlanceWidget.updateAll()` throttled to 5 s.
 - **Restoration**: Runs in `onCreate` (`restoreSessionIfNeeded()`), not via the `RESTORE` action (`ACTION_RESTORE -> Unit` on a live service): loads `SessionSnapshot` from `SessionStore`, validates boot count + clock-restart/future-anchor checks, feeds to `engine.restore()`. If no valid snapshot and no pending command, the service `stopSelf()`s — it never starts a fresh `Working` session on restore failure (fresh start only via `ACTION_START`).
@@ -154,7 +154,7 @@ Clamped at read **and** write via `PreferenceLimits`.
 - **Sizes**: Small (110×70 dp), Large (180×110 dp).
 - **Content**: Title (large only), status text (`TimerStatusText.title()`), action button.
 - **Button action**: Strict mode + break → opens `BreakActivity`; otherwise `WidgetToggleActionCallback` → `VisionTimerService.toggle()`.
-- **Strict mode read**: Initial prefs fetched synchronously via `runCatchingCancellable { prefsFlow.first() }` so first composition never assumes non-strict.
+- **Strict mode read**: Initial prefs are read with a 500 ms timeout (`withTimeoutOrNull(500L) { prefsFlow.first() }`), falling back to `UserPreferences(strictMode = true)` on timeout/failure; the composition flow additionally `catch`-emits strict-default prefs on any read failure, so first composition never assumes non-strict. (The repository itself rethrows IO errors; surfaces catch.)
 
 ---
 

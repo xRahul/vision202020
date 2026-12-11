@@ -47,18 +47,20 @@
 
 | State | Visual Elements | Text Content | Primary Action | Secondary Action | Accessibility Labels |
 |-------|-----------------|--------------|----------------|------------------|----------------------|
-| **Countdown** | • Full-screen circular progress (blue→green gradient)<br>• Large center: SS remaining<br>• "Look 20ft away" illustration (animated eyes)<br>• Skip button (bottom, ghost)<br>• Snooze button (bottom, outlined) | Title: "Break Time"<br>Instruction: "Look at something 20 feet away for 20 seconds"<br>Skip: "Skip break"<br>Snooze: "Snooze {snoozeMinutes} minutes" (pref, default 5, range 1–10) | Auto-complete (0:00) → dismiss overlay, return to Main **Working** | Skip → confirm dialog (if enabled) → dismiss<br>Snooze → transitions to **Snooze confirmation** | Progress: "Break timer, {seconds} seconds remaining"<br>Instruction: "Look 20 feet away for 20 seconds"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
+| **Countdown** | • Full-screen circular progress (blue→green gradient)<br>• Large center: SS remaining<br>• "Look 20ft away" illustration (animated eyes)<br>• Skip button (bottom, ghost)<br>• Snooze button (bottom, outlined) | Title: "Break Time"<br>Instruction: "Look at something 20 feet away for 20 seconds"<br>Skip: "Skip break"<br>Snooze: "Snooze {snoozeMinutes} minutes" (pref, default 5, range 1–10) | Auto-complete (0:00) → dismiss overlay, return to Main **Working** | Skip: non-strict = plain tap → complete break + dismiss; strict = 2 s hold (TalkBack: confirm dialog) → complete break<br>Snooze → immediate snooze with the `snoozeMinutes` pref (no sheet/dialog) | Progress: "Break timer, {seconds} seconds remaining"<br>Instruction: "Look 20 feet away for 20 seconds"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
 | **Hold-to-skip** | • Countdown UI + hold overlay (semi-transparent)<br>• "Hold to skip" prompt with fill animation<br>• Cancel zone (tap outside) | "Hold to skip break…"<br>Progress ring around button | Hold 2s → skip confirmed → dismiss | Release / tap outside → return to **Countdown** | "Hold to skip break, 2 seconds. Release to cancel." |
-| **Snooze confirmation** | • Modal bottom sheet<br>• "Snooze for {snoozeMinutes} minutes?"<br>• Confirm (primary), Cancel (secondary) | Title: "Snooze Break"<br>Body: "Break will resume in {snoozeMinutes} minutes"<br>Confirm: "Snooze"<br>Cancel: "Cancel" | Confirm → dismiss overlay, schedule break in 1m, Main → **Snoozed** | Cancel → return to **Countdown** | "Snooze break for {snoozeMinutes} minutes. Confirm or cancel." |
+| **Snooze (immediate)** | • No sheet or dialog: the Snooze button acts immediately<br>• Label renders the `snoozeMinutes` pref | Snooze: "Snooze {snoozeMinutes} minutes" | Tap Snooze → service snooze (`snoozeMinutes` pref) → dismiss overlay, Main → **Snoozed**; break resumes after the snooze | — | "Delay break by {snoozeMinutes} minutes" |
 
 ---
 
 ### S04 — Quick Settings Tile
 
-| State | Visual | Label | Tap Action | Long Press Action | Accessibility |
-|-------|--------|-------|------------|-------------------|---------------|
-| **Active (running)** | • Icon: timer (filled)<br>• Background: accent color (enabled tint)<br>• Badge: "ON" | "Vision 20-20-20: Running" | Toggle service OFF → transitions to **Inactive**, stop timer, cancel notifications | Open Main screen (S01) | "Vision 20-20-20 running. Tap to pause. Long press to open app." |
-| **Inactive (idle)** | • Icon: timer (outline)<br>• Background: neutral (disabled tint)<br>• Badge: "OFF" | "Vision 20-20-20: Stopped" | Toggle service ON → transitions to **Active**, start timer from Idle | Open Main screen (S01) | "Vision 20-20-20 stopped. Tap to start. Long press to open app." |
+| State | Visual | Label | Tap Action | Accessibility |
+|-------|--------|-------|------------|---------------|
+| **Active (running)** | • Icon: timer (filled)<br>• Background: accent color (enabled tint)<br>• Badge: "ON" | "Vision 20-20-20: Running" | `VisionTimerService.toggle()` → service resolves (pause/resume/complete per state) | "Vision 20-20-20 running. Tap to toggle." |
+| **Inactive (idle)** | • Icon: timer (outline)<br>• Background: neutral (disabled tint)<br>• Badge: "OFF" | "Vision 20-20-20: Stopped" | `VisionTimerService.toggle()` → start fresh session from Idle | "Vision 20-20-20 stopped. Tap to start." |
+
+There is **no long-press action** on the tile (no long-press handling in code; the platform default applies). `onStartListening()` only collects `timerStatus` + the strict-mode pref.
 
 ---
 
@@ -69,18 +71,17 @@
 | Element | Spec | State Variants |
 |---------|------|----------------|
 | Status text | 1 line, 14sp, centered | **Idle**: "Tap to start"<br>**Working**: "{MM:SS} left"<br>**Break**: "Break {SS}s"<br>**Snoozed**: "Snooze {MM:SS}" |
-| Action button | Full-width, 32dp height, 12sp | **Idle/Working**: "Start / Pause"<br>**Break**: "Skip"<br>**Snoozed**: "Start break" |
-| Tap target | Entire widget | Opens Main screen (S01) |
+| Action button | Full-width, 32dp height, 12sp | **Idle/Working**: "Start / Pause"<br>**Break (non-strict)**: "Skip" (toggle completes the break)<br>**Break (strict)**: "Open break" → opens the break screen (does NOT skip)<br>**Snoozed**: "Start break" |
+| Tap target | Button only (no clickable body; title row hidden at small height) | Button → toggle callback / open-break (strict); no body tap target |
 
 #### Large (180×110 dp)
 
 | Element | Spec | State Variants |
 |---------|------|----------------|
-| Title | 1 line, 16sp, bold, top | "Vision 20-20-20" (always visible) |
+| Title | 1 line, 16sp, bold, top | "Vision 20-20-20" (shown only when height ≥ large; hidden at small) |
 | Status text | 1 line, 14sp, below title | Same as Small |
-| Progress ring | 48dp diameter, behind status | **Working**: work progress<br>**Break**: break progress<br>**Snoozed**: snooze progress<br>**Idle**: empty |
-| Action button | Full-width, 36dp height, 14sp | Same labels as Small |
-| Tap target | Entire widget | Opens Main screen (S01) |
+| Action button | Full-width, 36dp height, 14sp | Same labels as Small (incl. strict "Open break") |
+| Tap target | Title row only (clickable → Main screen S01); button per above; widget body otherwise not clickable | Title tap → MainActivity; button → toggle / open-break |
 
 ---
 
@@ -155,23 +156,22 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[Break: Countdown] -->|Tap Skip| B{Confirm skip enabled?}
-    B -->|Yes| C[Confirm Dialog]
-    C -->|Confirm| D[Return to Working]
+    A[Break: Countdown] -->|Tap Skip (non-strict)| D[Return to Working]
+    A -->|Hold Skip 2s (strict)| D
+    A -->|TalkBack Skip (strict)| C[Skip Confirmation Dialog]
+    C -->|Confirm| D
     C -->|Cancel| A
-    B -->|No| D
-    A -->|Tap Snooze| E[Snooze Confirmation Sheet]
-    E -->|Confirm| F[Dismiss overlay, Main→Snoozed]
-    E -->|Cancel| A
+    A -->|Tap Snooze| F[Dismiss overlay, Main→Snoozed]
     F -->|Snooze timer expires| G[Break: Countdown]
     F -->|Tap Dismiss on Snoozed| G
 ```
 
 **Details:**
-- Skip confirmation: Material AlertDialog, "Skip this break?" / "Skip" / "Cancel"
-- Snooze confirmation: BottomSheet, "Snooze for {snoozeMinutes} minutes?" / "Snooze" / "Cancel"
-- Hold-to-skip: Long press Skip button (2s), visual fill ring, release to cancel
-- Accessibility: All actions announced via TalkBack, hold-to-skip has custom action
+- Non-strict skip: plain tap on Skip completes the break immediately (no confirmation setting exists)
+- Strict hold-to-skip: press-and-hold Skip for 2 s (`HOLD_TO_SKIP_MS`); releasing early cancels the hold
+- Strict TalkBack path only: the accessibility click action opens the skip confirmation ("Skip this break?" / "Skip" / "Cancel") — this is the strict-mode path, not the regular tap path
+- Snooze: immediate on tap (service snooze with the `snoozeMinutes` pref); there is no snooze confirmation sheet
+- Accessibility: All actions announced via TalkBack
 
 ---
 
@@ -180,7 +180,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     A[Settings Screen] -->|Change any setting| B[Write to DataStore]
-    B -->|Flow emits| C[SettingsRepository]
+    B -->|Flow emits| C[PreferencesRepositoryImpl]
     C -->|Observe in| D[TimerEngine / NotificationManager / WidgetUpdater]
     D -->|Reconfigure| E[Live behavior change]
     E -.->|Boot| F[Auto-start on boot?]
@@ -189,9 +189,9 @@ flowchart TD
 ```
 
 **Persistence:**
-- DataStore (Preferences) — synchronous reads, coroutine writes
-- Keys prefixed by category: `timer_`, `break_`, `enforcement_`, `alerts_`, `appearance_`, `startup_`
-- Migration: versioned schema, defaults applied on missing keys
+- DataStore (Preferences) via `PreferencesRepositoryImpl`: reads are a suspend `Flow<UserPreferences>` (`preferencesFlow`, collected with `first()`/collect — never synchronous reads); writes are suspend DataStore edits, coerced to `PreferenceLimits` at read and write
+- Keys are the plain snake_case field names — no category prefixes: `work_duration_minutes`, `rest_duration_seconds`, `natural_break_minutes`, `snooze_minutes`, `enforcement_mode`, `strict_mode`, `sound_enabled`, `vibration_enabled`, `app_theme`, `start_on_boot`
+- No schema version: each key is read with its own default (`?:` fallback) and clamped to its limit range on every read
 
 ---
 
@@ -201,16 +201,14 @@ flowchart TD
 flowchart LR
     A[Tile: Inactive] -->|Tap| B[Tile: Active]
     B -->|Tap| A
-    A -->|Long press| C[Main Screen: Idle]
-    B -->|Long press| D[Main Screen: Working/Paused]
-    C -->|Start| D
-    D -->|Stop| C
+    A -->|Start (toggle)| D[Main Screen: Working/Paused]
+    D -->|Stop| A
 ```
 
 **Sync:**
-- Tile state mirrors `TimerEngine.isRunning` via `StateFlow`
-- Tile tap → `TimerEngine.toggle()` (suspends/resumes coroutine)
-- Long press → `PendingIntent` to `MainActivity` with action `OPEN_MAIN`
+- While listening, the tile collects `VisionTimerService.timerStatus` (and the strict-mode pref) and mirrors it to `STATE_ACTIVE`/`STATE_INACTIVE`
+- Tile tap → `VisionTimerService.toggle()` (service resolves after restore; in strict mode during a break the tap opens the break screen instead)
+- No long-press handling in code (platform default applies)
 
 ---
 

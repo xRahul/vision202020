@@ -74,7 +74,7 @@ INACTIVE ──tap──▶ ACTIVE ──tap──▶ INACTIVE
 | **Flags** | `FLAG_LAYOUT_IN_SCREEN \| FLAG_KEEP_SCREEN_ON` |
 | **Layout** | `ComposeView` with `OverlayLifecycleOwner` |
 | **LifecycleOwner** | Custom `OverlayLifecycleOwner` implementing `LifecycleOwner` + `SavedStateRegistryOwner` |
-| **Config Changes** | `onConfigurationChanged()` → recompose via `ComposeView.recompose()`; handle density/font scale |
+| **Config Changes** | `onConfigurationChanged()` → `windowManager.updateViewLayout(view, view.layoutParams)` (no `recompose()` call); on failure the stale overlay is dismissed |
 | **Permission Gate** | `Settings.canDrawOverlays(context)`; if false → silent return from `showBreakOverlay()`; the service falls back to the break notification (`VisionTimerService` break handling) |
 | **Dismiss** | `dismissOverlay()` when the break completes/snoozes or the overlay becomes invalid; no swipe-down gesture and no `ACTION_DISMISS_OVERLAY` broadcast in code |
 | **Z-Order** | Not shown while the keyguard is locked (break notification delivers the break instead); otherwise above apps via `TYPE_APPLICATION_OVERLAY` |
@@ -84,7 +84,7 @@ INACTIVE ──tap──▶ ACTIVE ──tap──▶ INACTIVE
 ```
 showBreakOverlay → check permission (silent return if denied) → inflate ComposeView → addView(WindowManager)
          ↓
-updateCountdown(remainingSeconds) on tick; onConfigurationChanged → recompose
+updateCountdown(remainingSeconds) on tick; onConfigurationChanged → updateViewLayout
          ↓
 dismissOverlay → removeView → cleanup
 ```
@@ -173,6 +173,9 @@ MY_PACKAGE_REPLACED → BootReceiver.onReceive()
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Normal | Timer foreground | Manifest (API 34+) | No |
 | `USE_FULL_SCREEN_INTENT` | Normal | Break alert | Manifest | No |
 | `VIBRATE` | Normal | Break alert vibration (`SoundAlertHelper`) | Manifest | No |
+| `WAKE_LOCK` | Normal | Glance widget updates (transitive via WorkManager) — present in merged manifest; the app does not acquire wake locks directly | Merged manifest (dependency) | No |
+| `in.rahulja.vision202020.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Signature (app-internal) | Non-exported dynamic receivers — present in merged manifest | Merged manifest | No |
+| `REORDER_TASKS` | Normal | Transitive dependency permission in merged manifest — not declared in the app manifest and not used directly by app code | Merged manifest (dependency) | No |
 | — (no permission) | — | Battery settings intent `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` | Runtime (Settings card) | No (opens system settings list) |
 
 ---
