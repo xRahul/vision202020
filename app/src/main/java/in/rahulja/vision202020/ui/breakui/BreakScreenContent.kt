@@ -1,8 +1,5 @@
 package `in`.rahulja.vision202020.ui.breakui
 
-import android.content.Context
-import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -10,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -50,11 +48,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -63,6 +62,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -447,10 +447,15 @@ private fun BreakActionButtons(
             Box(
                 modifier = Modifier
                     .height(48.dp)
-                    .semantics {
+                    .semantics(mergeDescendants = true) {
                         role = Role.Button
                         contentDescription = holdSkipLabel
-                        // A two-second hold is not possible with TalkBack; offer a confirmed skip instead.
+                        // A two-second hold is not possible with TalkBack; the click action opens
+                        // the confirmation (the custom action below stays as a redundant path).
+                        onClick {
+                            confirmingSkip = true
+                            true
+                        }
                         customActions = listOf(
                             CustomAccessibilityAction(skipActionLabel) {
                                 confirmingSkip = true
@@ -509,26 +514,16 @@ private fun BreakActionButtons(
 @Composable
 private fun SkipConfirmation(onConfirm: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val confirmTitle = stringResource(R.string.break_skip_confirm_title)
-    val context = LocalContext.current
-    val accessibilityManager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+    val focusRequester = remember { FocusRequester() }
 
-    // Announce the confirmation pane when it appears
-    LaunchedEffect(Unit) {
-        if (accessibilityManager.isEnabled) {
-            // Small delay to ensure the pane is rendered before announcement
-            kotlinx.coroutines.delay(100)
-            val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_ANNOUNCEMENT)
-            event.text.add(confirmTitle)
-            event.className = "SkipConfirmation"
-            event.packageName = context.packageName
-            accessibilityManager.sendAccessibilityEvent(event)
-        }
-    }
+    // Move accessibility focus to the confirmation pane when it appears; focus supersedes a
+    // manual TYPE_ANNOUNCEMENT (which would double-speak the title).
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     Column(
-        // Announce the confirm to TalkBack when it replaces the action row.
-        // Make this pane important for accessibility so it gets focus and is not skipped.
         modifier = modifier
+            .focusRequester(focusRequester)
+            .focusable()
             .semantics { paneTitle = confirmTitle },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

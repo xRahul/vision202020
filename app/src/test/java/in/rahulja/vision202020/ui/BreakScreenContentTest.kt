@@ -8,13 +8,19 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import `in`.rahulja.vision202020.ui.breakui.BreakScreenContent
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -118,6 +124,15 @@ class BreakScreenContentTest {
             }
         }
 
+        // The hold-to-skip control is one merged node: label text, content description and a
+        // real click action on the SAME node (a plain Box with only a custom action is not a
+        // working button for accessibility services).
+        composeTestRule.onNode(hasContentDescription("Hold 2s to Skip") and hasClickAction()).assertExists()
+        composeTestRule.onNode(hasText("Hold 2s to Skip") and hasClickAction()).assertExists()
+        assertEquals(
+            1,
+            composeTestRule.onAllNodesWithText("Hold 2s to Skip").fetchSemanticsNodes().size
+        )
         val node = composeTestRule.onNodeWithContentDescription("Hold 2s to Skip")
         val action = node.fetchSemanticsNode().config[SemanticsActions.CustomActions]
             .single { it.label == "Skip break…" }
@@ -126,6 +141,7 @@ class BreakScreenContentTest {
         composeTestRule.waitForIdle()
         assertFalse("opening the confirm must not skip", skipped)
         composeTestRule.onNodeWithText("Skip this break?").assertIsDisplayed()
+        composeTestRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).assertIsFocused()
         assertTrue(
             composeTestRule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle))
                 .fetchSemanticsNodes().any { it.config[SemanticsProperties.PaneTitle] == "Skip this break?" }
@@ -158,9 +174,9 @@ class BreakScreenContentTest {
         }
 
         composeTestRule.onNodeWithText("15").assertDoesNotExist()
+        // Content description AND polite live region on the SAME countdown node.
         val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
-        composeTestRule.onNode(polite).assertExists()
-        composeTestRule.onNodeWithContentDescription("15 seconds remaining").assertExists()
+        composeTestRule.onNode(hasContentDescription("15 seconds remaining") and polite).assertExists()
         // Same 5-second bucket: no new announcement text.
         remaining = 14
         composeTestRule.waitForIdle()

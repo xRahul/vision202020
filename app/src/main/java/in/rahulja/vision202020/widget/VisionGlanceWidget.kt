@@ -48,14 +48,17 @@ import `in`.rahulja.vision202020.ui.main.MainActivity
 import `in`.rahulja.vision202020.ui.text.TimerStatusText
 import `in`.rahulja.vision202020.ui.theme.VisionGlanceColorProviders
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.withTimeoutOrNull
 
 class VisionGlanceWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(SMALL, LARGE))
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefsFlow = PreferencesRepositoryImpl(context.dataStore).preferencesFlow
         // Read the real strict flag up front so the first composition never assumes non-strict.
@@ -70,8 +73,12 @@ class VisionGlanceWidget : GlanceAppWidget() {
             emit(UserPreferences(strictMode = true))
         }
 
+        // Hoisted out of composition (lint): sample at the service's widget-update interval
+        // so in-composition collection cannot recompose on every 1s tick.
+        val sampledStatus = VisionTimerService.timerStatus.sample(VisionTimerService.WIDGET_UPDATE_INTERVAL_MS)
+        val initialStatus = VisionTimerService.timerStatus.value
         provideContent {
-            val status by VisionTimerService.timerStatus.collectAsState()
+            val status by sampledStatus.collectAsState(initial = initialStatus)
             val prefs by safePrefsFlow.collectAsState(initial = initialPrefs)
             val strictMode = prefs.strictMode
             // Strict mode: a tap during a break must not skip, so it opens the break screen instead.
