@@ -102,6 +102,7 @@ The saved timer session lives in its own DataStore file and is excluded from clo
 | `VIBRATE` | Optional vibration reminder. |
 | `WAKE_LOCK` | Added by Glance's WorkManager dependency so home-screen widget updates can finish. The app does not acquire wake locks directly. |
 | `in.rahulja.vision202020.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | App-internal permission for non-exported dynamic receivers. |
+| `REORDER_TASKS` | Present in the merged manifest via a dependency; not declared in the app manifest and not used directly by app code. |
 
 ---
 
