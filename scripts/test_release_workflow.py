@@ -38,6 +38,43 @@ class ReleaseWorkflowTest(unittest.TestCase):
         for forbidden in ("git push", "git commit", "git tag -a", "checkout -B main"):
             self.assertNotIn(forbidden, self.build)
 
+    def test_prepare_verifies_before_push_before_dispatch(self) -> None:
+        # Normalize case/quotes: YAML runs `"$APKSIGNER" verify ...`.
+        normalized = self.prepare.lower().replace('"', "")
+        verify = normalized.index("apksigner verify")
+        push = normalized.index("git push --atomic")
+        dispatch = normalized.index("gh workflow run release.yml --ref")
+        self.assertLess(
+            verify,
+            push,
+            "prepare-release must verify the signed APK (apksigner verify) "
+            "before git push --atomic; never push an unverified tag",
+        )
+        self.assertLess(
+            push,
+            dispatch,
+            "prepare-release must git push --atomic before dispatching the "
+            "tag build (gh workflow run release.yml --ref) at the pushed tag",
+        )
+
+    def test_build_job_has_no_git_count_fallback(self) -> None:
+        self.assertNotIn(
+            "GIT_COUNT",
+            self.build,
+            "build-and-release must use the pinned versionCode from "
+            "version.properties; the GIT_COUNT fallback is deleted",
+        )
+
+    def test_build_job_builds_before_attesting(self) -> None:
+        build = self.build.index("assembleRelease")
+        attest = self.build.index("actions/attest-build-provenance@")
+        self.assertLess(
+            build,
+            attest,
+            "build-and-release must assembleRelease before "
+            "actions/attest-build-provenance@ so attested artifacts exist",
+        )
+
     def test_single_attest_action(self) -> None:
         self.assertEqual(self.text.count("actions/attest-build-provenance@"), 1)
 
