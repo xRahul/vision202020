@@ -7,7 +7,7 @@
 | S01 | Main Screen | Primary Activity | App launch, Quick Settings tile, Glance widget, Notification tap | Settings (nav), Break overlay (auto), Background (home) |
 | S02 | Settings Screen | Secondary Activity | Main screen (gear icon), Deep link | Main screen (back/up) |
 | S03 | Break Screen | Full-screen Overlay / Activity | Timer expiry (auto), Main screen (skip break) | Main screen (complete/skip/snooze) |
-| S04 | Quick Settings Tile | System Tile | Notification shade (swipe down) | Toggle service, Long press → Main screen |
+| S04 | Quick Settings Tile | System Tile | Notification shade (swipe down) | Toggle service (tap; no long-press handling) |
 | S05 | Glance Widget | Home Screen Widget | Home screen (pin) | Tap button → Main screen, Tap elsewhere → Main screen |
 
 ---
