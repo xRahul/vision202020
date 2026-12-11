@@ -49,7 +49,7 @@ class BreakActivity : ComponentActivity() {
 
         setContent {
             val status by VisionTimerService.timerStatus.collectAsStateWithLifecycle()
-            // Null until DataStore emits: the defaults (strict off) must never authorize a skip.
+            // Null until DataStore emits: the defaults (strict on) must never authorize a skip.
             val loadedPreferences by safePreferencesFlow
                 .collectAsStateWithLifecycle<UserPreferences?>(initialValue = null)
             val preferences = loadedPreferences ?: UserPreferences(strictMode = true)
