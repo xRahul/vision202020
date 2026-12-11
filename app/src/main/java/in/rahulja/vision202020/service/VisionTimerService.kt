@@ -35,7 +35,7 @@ import `in`.rahulja.vision202020.domain.VisionTimerEngine
 import `in`.rahulja.vision202020.domain.sessionKey
 import `in`.rahulja.vision202020.overlay.OverlayManager
 import `in`.rahulja.vision202020.widget.VisionGlanceWidget
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -152,11 +152,12 @@ class VisionTimerService : Service() {
             runCatchingCancellable {
                 repo.preferencesFlow
                     .catch { exception ->
-                        if (exception is IOException) {
-                            Log.w(TAG, "Preferences read failed; keeping last known preferences", exception)
-                        } else {
-                            throw exception
-                        }
+                        if (exception is CancellationException) throw exception
+                        Log.w(TAG, "Preferences read failed; applying strict-safe preferences", exception)
+                        // Fail closed and frozen: strict-safe prefs replace last-known (a retained
+                        // strictMode=false would fail the gate/notification/overlay open), and the
+                        // collector then completes — no recollect/retry loop.
+                        emit(UserPreferences(strictMode = true))
                     }
                     .collect { prefs ->
                         val enforcementChanged = prefs.enforcementMode != currentPrefs.enforcementMode
@@ -164,7 +165,7 @@ class VisionTimerService : Service() {
                         engine.updatePreferences(prefs)
                         if (enforcementChanged) handleStateChange(engine.state.value)
                     }
-            }.onFailure { Log.w(TAG, "Preferences read failed; keeping last known preferences", it) }
+            }.onFailure { Log.w(TAG, "Preferences read failed; applying strict-safe preferences", it) }
         }
 
         serviceScope.launch {
@@ -535,7 +536,7 @@ class VisionTimerService : Service() {
                         strictMode = currentPrefs.strictMode,
                         snoozeMinutes = currentPrefs.snoozeMinutes,
                         appTheme = currentPrefs.appTheme,
-                        onSkip = { engine.completeBreak() },
+                        onSkip = { if (!sessionStopped) completeBreakGated(fromBreakUi = true) },
                         onSnooze = { engine.snooze(currentPrefs.snoozeMinutes * 60) }
                     )
                 } else if (overlayManager.isShowing) {

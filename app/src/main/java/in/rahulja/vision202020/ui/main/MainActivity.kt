@@ -47,7 +47,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             val status by viewModel.timerStatus.collectAsStateWithLifecycle()
             val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
-            val preferencesError by viewModel.preferencesError.collectAsStateWithLifecycle()
 
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
@@ -77,8 +76,7 @@ class MainActivity : ComponentActivity() {
                         onStartOnBootChanged = { viewModel.setStartOnBoot(it) },
                         onAppThemeChanged = { viewModel.setAppTheme(it) },
                         onBack = { isSettingsOpen = false },
-                        preferencesError = preferencesError,
-                        onPreferencesErrorShown = { viewModel.clearPreferencesError() }
+                        preferencesErrorEvents = viewModel.preferencesErrorEvents
                     )
                 } else {
                     MainScreen(

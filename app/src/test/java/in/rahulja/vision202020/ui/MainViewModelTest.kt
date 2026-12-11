@@ -15,6 +15,7 @@ import io.mockk.unmockkStatic
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -72,15 +73,16 @@ class MainViewModelTest {
     }
 
     @Test
-    fun preferenceReadFailureKeepsStrictAndSetsError() = runTest(testDispatcher) {
+    fun preferenceReadFailureKeepsStrictAndEmitsErrorEvent() = runTest(testDispatcher) {
         mockkStatic(Log::class)
         every { Log.w(any(), any(), any()) } returns 0
         every { mockRepository.preferencesFlow } returns flow { throw IOException("corrupt") }
         val viewModel = MainViewModel(mockRepository)
+        val event = backgroundScope.async { viewModel.preferencesErrorEvents.first() }
         val collectJob = backgroundScope.launch { viewModel.userPreferences.collect { } }
         try {
             assertTrue(viewModel.userPreferences.value.strictMode)
-            assertTrue(viewModel.preferencesError.value)
+            event.await()
         } finally {
             collectJob.cancel()
             unmockkStatic(Log::class)
@@ -88,23 +90,53 @@ class MainViewModelTest {
     }
 
     @Test
-    fun preferenceWriteFailureSetsErrorAndDoesNotEscape() = runTest(testDispatcher) {
+    fun midStreamFailureAfterNonStrictEmissionForcesStrictOnLastKnown() = runTest(testDispatcher) {
+        mockkStatic(Log::class)
+        every { Log.w(any(), any(), any()) } returns 0
+        every { mockRepository.preferencesFlow } returns flow {
+            emit(UserPreferences(workDurationMinutes = 25, strictMode = false))
+            throw IllegalStateException("corrupt type")
+        }
+        val viewModel = MainViewModel(mockRepository)
+        val event = backgroundScope.async { viewModel.preferencesErrorEvents.first() }
+        val collectJob = backgroundScope.launch { viewModel.userPreferences.collect { } }
+        try {
+            event.await()
+            assertTrue("mid-stream failure must force strict on last-known", viewModel.userPreferences.value.strictMode)
+            assertEquals("last-known values other than strictMode are retained", 25, viewModel.userPreferences.value.workDurationMinutes)
+        } finally {
+            collectJob.cancel()
+            unmockkStatic(Log::class)
+        }
+    }
+
+    @Test
+    fun preferenceWriteFailureEmitsEventPerFailureAndDoesNotEscape() = runTest(testDispatcher) {
         mockkStatic(Log::class)
         every { Log.w(any(), any(), any()) } returns 0
         try {
-            coEvery { mockRepository.updateStrictMode(true) } coAnswers {
-                throw IOException("disk full")
-            }
             val viewModel = MainViewModel(mockRepository)
-            viewModel.setStrictMode(true)
-            assertTrue(viewModel.preferencesError.value)
+            val events = mutableListOf<Unit>()
+            val collectJob = backgroundScope.launch { viewModel.preferencesErrorEvents.collect { events.add(Unit) } }
+            try {
+                coEvery { mockRepository.updateStrictMode(true) } coAnswers {
+                    throw IOException("disk full")
+                }
+                viewModel.setStrictMode(true)
+                assertEquals(1, events.size)
 
-            coEvery { mockRepository.updateStrictMode(true) } returns Unit
-            viewModel.setStrictMode(true)
-            assertTrue(viewModel.preferencesError.value)
+                coEvery { mockRepository.updateStrictMode(true) } returns Unit
+                viewModel.setStrictMode(true)
+                assertEquals("a successful write must not emit", 1, events.size)
 
-            viewModel.clearPreferencesError()
-            assertEquals(false, viewModel.preferencesError.value)
+                coEvery { mockRepository.updateStrictMode(true) } coAnswers {
+                    throw IllegalStateException("corrupt type")
+                }
+                viewModel.setStrictMode(true)
+                assertEquals("a second failure must not be swallowed", 2, events.size)
+            } finally {
+                collectJob.cancel()
+            }
         } finally {
             unmockkStatic(Log::class)
         }

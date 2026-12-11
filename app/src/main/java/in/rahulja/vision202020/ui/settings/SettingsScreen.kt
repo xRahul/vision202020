@@ -42,7 +42,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +58,8 @@ import `in`.rahulja.vision202020.data.EnforcementMode
 import `in`.rahulja.vision202020.data.PreferenceLimits
 import `in`.rahulja.vision202020.data.UserPreferences
 import `in`.rahulja.vision202020.ui.about.AboutLibrariesActivity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -76,16 +77,15 @@ fun SettingsScreen(
     onAppThemeChanged: (AppThemeMode) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    preferencesError: Boolean = false,
-    onPreferencesErrorShown: () -> Unit = {}
+    preferencesErrorEvents: Flow<Unit> = emptyFlow()
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val preferencesErrorMessage = stringResource(R.string.preferences_error_message)
-    val currentOnPreferencesErrorShown by rememberUpdatedState(onPreferencesErrorShown)
-    LaunchedEffect(preferencesError) {
-        if (preferencesError) {
+    // Sequential collection: each error event shows its own snackbar, none is lost to a
+    // replayed flag and a second failure cannot be swallowed while the first is showing.
+    LaunchedEffect(preferencesErrorEvents) {
+        preferencesErrorEvents.collect {
             snackbarHostState.showSnackbar(preferencesErrorMessage)
-            currentOnPreferencesErrorShown()
         }
     }
     Scaffold(

@@ -21,7 +21,7 @@ import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.domain.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 
 class BreakActivity : ComponentActivity() {
@@ -38,13 +38,13 @@ class BreakActivity : ComponentActivity() {
         }
 
         val repository = PreferencesRepositoryImpl(applicationContext.dataStore)
-        // Hoisted out of composition (lint): catch without emit, so null stays unloaded on failure.
+        // Hoisted out of composition (lint). On any read failure emit strict-safe preferences so
+        // a mid-stream failure cannot retain a loaded strictMode=false and authorize a skip;
+        // null (still loading) stays unloaded until the first emission or this fallback.
         val safePreferencesFlow = repository.preferencesFlow.catch { exception ->
-            if (exception is IOException) {
-                Log.w(TAG, "Preferences read failed; keeping strict defaults", exception)
-            } else {
-                throw exception
-            }
+            if (exception is CancellationException) throw exception
+            Log.w(TAG, "Preferences read failed; keeping strict defaults", exception)
+            emit(UserPreferences(strictMode = true))
         }
 
         setContent {

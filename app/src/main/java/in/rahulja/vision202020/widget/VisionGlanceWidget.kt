@@ -47,7 +47,7 @@ import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
 import `in`.rahulja.vision202020.ui.main.MainActivity
 import `in`.rahulja.vision202020.ui.text.TimerStatusText
 import `in`.rahulja.vision202020.ui.theme.VisionGlanceColorProviders
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -65,12 +65,9 @@ class VisionGlanceWidget : GlanceAppWidget() {
         }.getOrDefault(UserPreferences(strictMode = true))
         // Composition needs a value: on read failure emit safe strict prefs (never non-strict defaults).
         val safePrefsFlow = prefsFlow.catch { exception ->
-            if (exception is IOException) {
-                Log.w(TAG, "Preferences read failed; using strict defaults", exception)
-                emit(UserPreferences(strictMode = true))
-            } else {
-                throw exception
-            }
+            if (exception is CancellationException) throw exception
+            Log.w(TAG, "Preferences read failed; using strict defaults", exception)
+            emit(UserPreferences(strictMode = true))
         }
 
         provideContent {

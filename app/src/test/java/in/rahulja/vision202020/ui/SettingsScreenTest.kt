@@ -1,9 +1,11 @@
 package `in`.rahulja.vision202020.ui
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -11,6 +13,7 @@ import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.data.UserPreferences
 import `in`.rahulja.vision202020.ui.settings.SettingsScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -59,5 +62,38 @@ class SettingsScreenTest {
         toggle.performScrollTo().performClick()
         assertEquals(1, strictCallCount)
         assertEquals(true, strictChanged)
+    }
+
+    @Test
+    @Config(qualifiers = "w392dp-h1200dp-port")
+    fun preferencesErrorEventShowsSnackbar() {
+        val events = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val message = context.getString(R.string.preferences_error_message)
+
+        composeTestRule.setContent {
+            VisionTheme {
+                SettingsScreen(
+                    preferences = UserPreferences(),
+                    onWorkDurationChanged = {},
+                    onRestDurationChanged = {},
+                    onNaturalBreakChanged = {},
+                    onSnoozeChanged = {},
+                    onEnforcementModeChanged = {},
+                    onStrictModeChanged = {},
+                    onSoundChanged = {},
+                    onVibrationChanged = {},
+                    onStartOnBootChanged = {},
+                    onAppThemeChanged = {},
+                    onBack = {},
+                    preferencesErrorEvents = events
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(message).assertDoesNotExist()
+        events.tryEmit(Unit)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
     }
 }
