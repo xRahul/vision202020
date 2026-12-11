@@ -44,9 +44,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -120,18 +119,30 @@ class VisionTimerService : Service() {
 
         screenReceiver = ScreenStateReceiver(
             onScreenOn = {
+                val keyBefore = engine.state.value.sessionKey()
                 engine.onScreenOn()
                 if (engine.isSessionActive) {
                     startTickerIfRunning()
                 }
                 handleStateChange(engine.state.value)
+                // Screen-on may not emit a new state (RestBreak/Snoozed/paused): persist the
+                // cleared timestamp directly. A changed key is already saved by the collector.
+                if (engine.isSessionActive && engine.state.value.sessionKey() == keyBefore) {
+                    saveSessionSnapshot(engine.state.value)
+                }
             },
             onUserPresent = { onUserPresent() },
             onScreenOff = {
+                val keyBefore = engine.state.value.sessionKey()
                 engine.onScreenOff()
                 overlayManager.dismissOverlay()
                 // Zero wakeups while the screen is off: the engine keeps the deadline.
                 stopTicker()
+                // Screen-off emits only for running Working; in every other active state persist
+                // the new timestamp directly. A changed key is already saved by the collector.
+                if (engine.isSessionActive && engine.state.value.sessionKey() == keyBefore) {
+                    saveSessionSnapshot(engine.state.value)
+                }
             }
         )
         screenReceiver.register(this)
@@ -163,35 +174,37 @@ class VisionTimerService : Service() {
             }
         }
 
-        // Persist only real transitions, not every one-second tick. Screen-off time is part of
-        // the key so screen-off/on transitions persist too.
-        engine.state
-            .map { status -> status to (engine.screenOffAtMs != 0L) }
-            .distinctUntilChanged { old, new ->
-                old.first.sessionKey() == new.first.sessionKey() && old.second == new.second
-            }
-            .let { flow ->
-                serviceScope.launch {
-                    flow.collect { (status, _) ->
-                        // The initial Idle must not overwrite the saved session before restore has read it.
-                        if (restoreJob?.isActive == true && status is TimerStatus.Idle && !engine.isSessionActive) {
-                            return@collect
-                        }
-                        // Build on the main thread; only the write runs on the IO lane.
-                        val snapshot = SessionSnapshot(
-                            status = status,
-                            isSessionActive = engine.isSessionActive,
-                            bootCount = currentBootCount(),
-                            screenOffAtMs = engine.screenOffAtMs
-                        )
-                        applicationScope.launch(SessionWriteLane.dispatcher) {
-                            runCatchingCancellable { sessionStore.save(snapshot) }
-                        }
+        // Persist only real transitions, not every one-second tick. Screen-off/on changes that
+        // emit no new state are saved directly by the receiver callbacks above.
+        serviceScope.launch {
+            engine.state
+                .distinctUntilChangedBy { it.sessionKey() }
+                .collect { status ->
+                    // The initial Idle must not overwrite the saved session before restore has read it.
+                    if (restoreJob?.isActive == true && status is TimerStatus.Idle && !engine.isSessionActive) {
+                        return@collect
                     }
+                    saveSessionSnapshot(status)
                 }
-            }
+        }
 
         restoreSessionIfNeeded()
+    }
+
+    /**
+     * Builds the snapshot synchronously on the calling (main) thread, capturing the engine
+     * state and screen-off time at call time; only the write runs on the IO lane.
+     */
+    private fun saveSessionSnapshot(status: TimerStatus) {
+        val snapshot = SessionSnapshot(
+            status = status,
+            isSessionActive = engine.isSessionActive,
+            bootCount = currentBootCount(),
+            screenOffAtMs = engine.screenOffAtMs
+        )
+        applicationScope.launch(SessionWriteLane.dispatcher) {
+            runCatchingCancellable { sessionStore.save(snapshot) }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
