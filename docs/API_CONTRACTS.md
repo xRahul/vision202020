@@ -85,14 +85,11 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 ## 4. Widget Contract
 
 **Component:** `VisionGlanceWidget` (Glance `AppWidget`)  
-**Update trigger:** `StateFlow` subscription + `GlanceAppWidget.update()`
+**Update trigger:** The service calls `VisionGlanceWidget().updateAll(context)` on state change (5 s throttle, `WIDGET_UPDATE_INTERVAL_MS`); each update runs `provideGlance(context, id)`, which samples `VisionTimerService.timerStatus` every 5 s and re-reads prefs (500 ms timeout, strict fallback)
 
 ### provideGlance() Contract
 
-```
-@Composable
-fun provideGlance(state: TimerStatus): GlanceIdling
-```
+Actual entry point: `override suspend fun provideGlance(context: Context, id: GlanceId)` (not a `@Composable fun provideGlance(state): GlanceIdling` taking state as a parameter). It reads prefs with a 500 ms timeout (strict fallback on timeout/failure), samples `timerStatus` at the 5 s update interval, then `provideContent { … }` composes title/status/button.
 
 | TimerStatus | Primary Button | Secondary Button | Tap Action (Non-button) |
 |-------------|----------------|------------------|-------------------------|
@@ -102,9 +99,9 @@ fun provideGlance(state: TimerStatus): GlanceIdling
 | `RestBreak` (strict=true) | One button → `actionStartActivity(BreakLauncher.intent)` (opens break screen; must not skip) | — | Title row only → `MainActivity` |
 | `Snoozed` | One button → toggle callback | — | Title row only → `MainActivity` |
 
-**Error handling:** Glance recomposition errors → fallback to "Error" text, log. Widget never crashes launcher.
+**Error handling:** There is no recomposition "Error" text fallback in code. Prefs-read failures fall back to strict-default prefs (timeout + catch-emit); widget toggle denial shows a Toast (`notifyToggleDenied`).
 
-**Versioning:** Glance layout is versioned via `android:versionCode` in widget info. StateFlow contract (Section 2) drives content — backward compatible.
+**Versioning:** `vision_widget_info.xml` has no `android:versionCode` attribute (it declares min/target sizes and `updatePeriodMillis=0`); content is driven by the sampled `timerStatus`/prefs in `provideGlance` — backward compatible.
 
 ---
 
@@ -165,7 +162,7 @@ fun provideGlance(state: TimerStatus): GlanceIdling
 | Break ends naturally | Remove window (no callback) |
 | Permission revoked / keyguard locked | Overlay not shown; service falls back to the break notification (full-screen intent) |
 
-**Error handling:** No overlay permission → `showBreakOverlay()` returns silently and the break notification is used instead. Callbacks wrapped in try-catch.
+**Error handling:** No overlay permission → `showBreakOverlay()` returns silently and the break notification is used instead. `onSkip`/`onSnooze` are direct dismiss+callback wrappers (not try-catch wrapped); the try blocks in `OverlayManager` cover `addView`/config-change `updateViewLayout` only.
 
 **Versioning:** Callback interface is SAM — new parameters append with defaults. `AppThemeMode` (`LIGHT`/`DARK`/`OLED_BLACK`) is the theme type.
 
