@@ -6,6 +6,7 @@ import `in`.rahulja.vision202020.data.EnforcementMode
 import `in`.rahulja.vision202020.data.PreferencesRepository
 import `in`.rahulja.vision202020.data.UserPreferences
 import `in`.rahulja.vision202020.ui.main.MainViewModel
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -82,6 +83,29 @@ class MainViewModelTest {
             assertTrue(viewModel.preferencesError.value)
         } finally {
             collectJob.cancel()
+            unmockkStatic(Log::class)
+        }
+    }
+
+    @Test
+    fun preferenceWriteFailureSetsErrorAndDoesNotEscape() = runTest(testDispatcher) {
+        mockkStatic(Log::class)
+        every { Log.w(any(), any(), any()) } returns 0
+        try {
+            coEvery { mockRepository.updateStrictMode(true) } coAnswers {
+                throw IOException("disk full")
+            }
+            val viewModel = MainViewModel(mockRepository)
+            viewModel.setStrictMode(true)
+            assertTrue(viewModel.preferencesError.value)
+
+            coEvery { mockRepository.updateStrictMode(true) } returns Unit
+            viewModel.setStrictMode(true)
+            assertTrue(viewModel.preferencesError.value)
+
+            viewModel.clearPreferencesError()
+            assertEquals(false, viewModel.preferencesError.value)
+        } finally {
             unmockkStatic(Log::class)
         }
     }

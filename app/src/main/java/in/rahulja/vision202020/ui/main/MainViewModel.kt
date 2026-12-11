@@ -10,6 +10,7 @@ import `in`.rahulja.vision202020.data.UserPreferences
 import `in`.rahulja.vision202020.domain.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,63 +49,36 @@ class MainViewModel(private val repository: PreferencesRepository) : ViewModel()
         const val TAG = "MainViewModel"
     }
 
-    fun setWorkDuration(minutes: Int) {
+    private fun updatePreference(block: suspend () -> Unit) {
         viewModelScope.launch {
-            repository.updateWorkDuration(minutes)
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Preference write failed", e)
+                _preferencesError.value = true
+            }
         }
     }
 
-    fun setRestDuration(seconds: Int) {
-        viewModelScope.launch {
-            repository.updateRestDuration(seconds)
-        }
-    }
+    fun setWorkDuration(minutes: Int) = updatePreference { repository.updateWorkDuration(minutes) }
 
-    fun setNaturalBreakMinutes(minutes: Int) {
-        viewModelScope.launch {
-            repository.updateNaturalBreakMinutes(minutes)
-        }
-    }
+    fun setRestDuration(seconds: Int) = updatePreference { repository.updateRestDuration(seconds) }
 
-    fun setSnoozeMinutes(minutes: Int) {
-        viewModelScope.launch {
-            repository.updateSnoozeMinutes(minutes)
-        }
-    }
+    fun setNaturalBreakMinutes(minutes: Int) = updatePreference { repository.updateNaturalBreakMinutes(minutes) }
 
-    fun setEnforcementMode(mode: EnforcementMode) {
-        viewModelScope.launch {
-            repository.updateEnforcementMode(mode)
-        }
-    }
+    fun setSnoozeMinutes(minutes: Int) = updatePreference { repository.updateSnoozeMinutes(minutes) }
 
-    fun setStrictMode(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.updateStrictMode(enabled)
-        }
-    }
+    fun setEnforcementMode(mode: EnforcementMode) = updatePreference { repository.updateEnforcementMode(mode) }
 
-    fun setSoundEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.updateSoundEnabled(enabled)
-        }
-    }
+    fun setStrictMode(enabled: Boolean) = updatePreference { repository.updateStrictMode(enabled) }
 
-    fun setVibrationEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.updateVibrationEnabled(enabled)
-        }
-    }
+    fun setSoundEnabled(enabled: Boolean) = updatePreference { repository.updateSoundEnabled(enabled) }
 
-    fun setAppTheme(theme: AppThemeMode) {
-        viewModelScope.launch {
-            repository.updateAppTheme(theme)
-        }
-    }
+    fun setVibrationEnabled(enabled: Boolean) = updatePreference { repository.updateVibrationEnabled(enabled) }
 
-    fun setStartOnBoot(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.updateStartOnBoot(enabled)
-        }
-    }
+    fun setAppTheme(theme: AppThemeMode) = updatePreference { repository.updateAppTheme(theme) }
+
+    fun setStartOnBoot(enabled: Boolean) = updatePreference { repository.updateStartOnBoot(enabled) }
 }
