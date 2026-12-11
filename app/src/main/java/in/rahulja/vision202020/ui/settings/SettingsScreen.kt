@@ -327,9 +327,9 @@ fun SettingsScreen(
                     } else {
                         @Suppress("DEPRECATION")
                         context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                    } ?: context.getString(R.string.about_version_unknown)
+                    }
                 } catch (e: Exception) {
-                    context.getString(R.string.about_version_unknown)
+                    null
                 }
             }
             val uriHandler = LocalUriHandler.current
@@ -337,7 +337,11 @@ fun SettingsScreen(
             SettingsCard(title = stringResource(R.string.about_title)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.about_version, versionName),
+                        text = if (versionName != null) {
+                            stringResource(R.string.about_version, versionName)
+                        } else {
+                            stringResource(R.string.about_version_unknown)
+                        },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
