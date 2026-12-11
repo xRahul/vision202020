@@ -35,14 +35,12 @@ import `in`.rahulja.vision202020.domain.VisionTimerEngine
 import `in`.rahulja.vision202020.domain.sessionKey
 import `in`.rahulja.vision202020.overlay.OverlayManager
 import `in`.rahulja.vision202020.widget.VisionGlanceWidget
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -96,6 +94,7 @@ class VisionTimerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         // Channels are created once in VisionApplication.onCreate, which always runs first.
         notificationHelper = NotificationHelper(this)
         overlayManager = OverlayManager(this)
@@ -569,24 +568,23 @@ class VisionTimerService : Service() {
     }
 
     override fun onDestroy() {
-        val notificationManager =
-            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // Cancel all child coroutines; cancel() is cooperative but we also launch a cleanup
-        // on IO dispatcher to handle any blocking calls that may not yield immediately.
         serviceScope.cancel()
-        applicationScope.launch(Dispatchers.IO) {
-            try {
-                ensureActive()
-                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
-                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
-                screenReceiver.unregister(this@VisionTimerService)
-                overlayManager.dismissOverlay()
-                soundAlertHelper.release()
-                stopTicker()
-                timerStateMutator.updateStatus(TimerStatus.Idle)
-            } catch (e: CancellationException) {
-                // Expected when applicationScope is cancelled; ignore.
-            }
+        // Synchronous on the main thread: dismissOverlay drives a LifecycleRegistry, which
+        // must not be touched from a background dispatcher. Lateinit guards keep a partial
+        // onCreate (destroy before init finished) from crashing here.
+        if (::screenReceiver.isInitialized) screenReceiver.unregister(this)
+        if (::overlayManager.isInitialized) overlayManager.dismissOverlay()
+        if (::soundAlertHelper.isInitialized) soundAlertHelper.release()
+        stopTicker()
+        // Shared state (notifications, singleton Idle) only when this instance is the
+        // active one, so a stale instance cannot cancel a replacement's notifications.
+        if (activeInstance === this) {
+            val notificationManager =
+                getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            notificationManager?.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
+            notificationManager?.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+            if (::timerStateMutator.isInitialized) timerStateMutator.updateStatus(TimerStatus.Idle)
+            activeInstance = null
         }
         super.onDestroy()
     }
@@ -611,6 +609,8 @@ class VisionTimerService : Service() {
         private const val TAG = "VisionTimerService"
 
         const val WIDGET_UPDATE_INTERVAL_MS = 5000L
+
+        @Volatile private var activeInstance: VisionTimerService? = null
 
         // Set in onCreate(); accessed by tile, widget, and UI for the live timer state.
         private var instanceTimerStateStore: TimerStateStore = TimerStateStoreImpl()
