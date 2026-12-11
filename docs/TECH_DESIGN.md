@@ -11,13 +11,13 @@ UI (Compose) → ViewModels → StateHolder (StateFlow) ← Service (foreground)
                     ↓
              Preferences (DataStore) ←→ Session (DataStore, per-boot)
                     ↓
-             Engine (pure Kotlin, testable) ← Overlay / Notification / Tile / Widget
+             Engine (deadline-based, testable) ← Overlay / Notification / Tile / Widget
 ```
 
 | Layer | Location | Responsibility |
 |-------|----------|----------------|
-| **Engine** | `domain/VisionTimerEngine.kt` | Pure state machine, deadline-based, no Android deps |
-| **StateHolder** | `domain/VisionTimerStateHolder.kt` | Singleton `StateFlow<TimerStatus>` bridge UI↔Service |
+| **Engine** | `domain/VisionTimerEngine.kt` | Deadline-based state machine; uses `android.os.SystemClock` via injectable `timeProvider` (default `SystemClock.elapsedRealtime()`) — not Android-free |
+| **StateStore** | `domain/TimerStateStore.kt` (+ `TimerStateStoreImpl.kt`), exposed via `VisionTimerService` companion | `StateFlow<TimerStatus>` bridge UI↔Service (single writer: the service) |
 | **Service** | `service/VisionTimerService.kt` | Foreground service, lifecycle, screen receiver, notifications, overlay, widget updates |
 | **Preferences** | `data/PreferencesRepository.kt` | DataStore-backed user settings, clamped to `PreferenceLimits` |
 | **Session** | `data/SessionStore.kt` | Per-boot snapshot persistence, clock-restart detection |
@@ -30,9 +30,9 @@ UI (Compose) → ViewModels → StateHolder (StateFlow) ← Service (foreground)
 
 - **Deadline-based timing**: Every running state stores an absolute `elapsedRealtime()` deadline. Missed ticks (Doze, jank, process death) cannot stretch a session.
 - **Monotonic clock only**: `SystemClock.elapsedRealtime()` everywhere. Wall-clock changes (NTP, manual, TZ) never move a deadline.
-- **Per-boot session persistence**: `SessionStore` saves snapshots keyed by `BootCount`. On restore, clock-restart detection discards snapshots with deadlines far in the future or `screenOffAtMs > now`.
-- **Single source of truth for sound/vibration**: `NotificationHelper` channels are silent; `SoundAlertHelper` (via `NotificationCompat.Builder.setSilent()` + `enableVibration()`) is the only place preferences apply.
-- **Strict mode enforcement**: Break skip requires hold-to-confirm on the break screen (overlay or `BreakActivity`). Notification actions never skip in strict mode.
+- **Per-boot session persistence**: `SessionStore` saves snapshots keyed by `BootCount`. On load it discards snapshots on boot-count mismatch, on a future `screenOffAtMs`, or on implausible future anchors (Working/Snoozed deadline more than one `totalSeconds` ahead of now + 60 s grace; `RestBreak` start more than 60 s in the future) (`data/SessionStore.kt:31-51`).
+- **Single source of truth for sound/vibration**: `SoundAlertHelper` drives sound/vibration directly (`ToneGenerator(STREAM_ALARM)` + `Vibrator`, gated by the prefs passed to `playBreakStarted`/`playBreakEnded`); notification channels stay silent (break channel: `setSound(null, null)` + `enableVibration(false)`), and the break notification builder only calls `setSilent(!soundEnabled)`.
+- **Strict mode enforcement**: In strict mode, break skip requires a 2 s hold on the break screen (overlay or `BreakActivity`); in non-strict mode the skip button is a plain tap. Notification actions never skip in strict mode.
 
 ---
 
@@ -121,33 +121,33 @@ Clamped at read **and** write via `PreferenceLimits`.
 
 - **Lifecycle**: Started via `ContextCompat.startForegroundService()` from tile, widget, notification actions, `BootReceiver`, or UI.
 - **Actions** (intent `action`): `START`, `RESTORE`, `PAUSE`, `RESUME`, `RESET`, `STOP`, `SNOOZE`, `TRIGGER_BREAK`, `COMPLETE_BREAK`, `TOGGLE`.
-- **Ticker**: Coroutine (`serviceScope`) firing `engine.tickSecond()` every 1000 ms via `delay(1000)`. Repaints notification + widget every 5 s.
+- **Ticker**: Coroutine (`serviceScope`) firing `engine.tickSecond()` every 1000 ms via `delay(1000)`. The timer notification is rebuilt only when its key (including `remainingSeconds`) changes (~1 s while running); widget `updateAll` is throttled to 5 s.
 - **Screen receiver**: `ScreenStateReceiver` → `engine.onScreenOff/On()`.
 - **Overlay**: `OverlayManager.showBreakOverlay()` on break start (if `enforcementMode == BLOCKER_OVERLAY` and permission granted).
 - **Notifications**: `NotificationHelper.buildTimerNotification()` (ongoing, low importance) + `buildBreakAlertNotification()` (high, full-screen intent to `BreakActivity`).
 - **Widget updates**: `VisionGlanceWidget.updateAll()` throttled to 5 s.
-- **Restoration**: On `RESTORE` (boot, process death), loads `SessionSnapshot` from `SessionStore`, validates boot count + clock restart, feeds to `engine.restore()`.
+- **Restoration**: Runs in `onCreate` (`restoreSessionIfNeeded()`), not via the `RESTORE` action (`ACTION_RESTORE -> Unit` on a live service): loads `SessionSnapshot` from `SessionStore`, validates boot count + clock-restart/future-anchor checks, feeds to `engine.restore()`. If no valid snapshot and no pending command, the service `stopSelf()`s — it never starts a fresh `Working` session on restore failure (fresh start only via `ACTION_START`).
 
 ### 3.3 Overlay Manager (`OverlayManager`)
 
-- **Window type**: `TYPE_APPLICATION_OVERLAY` (API 23+), fallback to app context.
+- **Window type**: Always `TYPE_APPLICATION_OVERLAY`, flags `FLAG_LAYOUT_IN_SCREEN | FLAG_KEEP_SCREEN_ON` (no fallback type).
 - **Content**: ComposeView rendering `BreakScreenContent` with its own `LifecycleOwner` + `SavedStateRegistryOwner`.
-- **Strict mode**: Skip button becomes hold-to-confirm (≥ 1.5 s). Snooze always available.
+- **Strict mode**: Skip button becomes hold-to-confirm (≥ 2 s, `HOLD_TO_SKIP_MS = 2000L`); in non-strict mode skip is a plain tap. Snooze always available.
 - **Configuration changes**: `onConfigurationChanged()` calls `updateViewLayout()`.
 
 ### 3.4 Break Activity (`BreakActivity`)
 
 - **Launch**: Full-screen intent from break notification (`BreakLauncher.pendingIntent()`).
 - **Lock screen**: `showWhenLocked=true`, `turnScreenOn=true`, `FLAG_KEEP_SCREEN_ON`.
-- **Back handling**: Swallowed; skip requires hold-to-confirm.
+- **Back handling**: Always swallowed; skip requires the visible control (strict: 2 s hold; non-strict: plain tap).
 - **Cold-start guard**: 2 s delay; if no `RestBreak` observed, `finish()` (prevents stale alert screen on cold boot).
-- **Skip gate**: `canSkip(preferencesLoaded)` — skip ignored until DataStore emits (defaults are non-strict, so cold start must not authorize).
+- **Skip gate**: `canSkip(preferencesLoaded)` — skip ignored until DataStore emits (defaults are strict: `UserPreferences(strictMode = true)` until loaded, so cold start must not authorize a skip).
 
 ### 3.5 Quick Settings Tile (`VisionTileService`)
 
 - **States**: `ACTIVE` (session running), `INACTIVE` (idle).
 - **Tap**: `VisionTimerService.toggle()` → service resolves after restore.
-- **Long press**: Opens `MainActivity`.
+- **Long press**: No long-press handling in code (platform default applies).
 
 ### 3.6 Glance Widget (`VisionGlanceWidget`)
 
@@ -171,12 +171,12 @@ Clamped at read **and** write via `PreferenceLimits`.
 
 - `BootCount.kt` (`currentBootCount()`) reads `Settings.Global.BOOT_COUNT`, returning `-1` on failure/unavailable; no counter is stored in `SharedPreferences`. On `BOOT_COMPLETED`, `BootReceiver` clears the saved session on the shared write lane before reading preferences.
 - `SessionStore.load()` compares snapshot `bootCount` with current. Mismatch → discard.
-- Unknown boot (`-1`): clock-restart heuristic — deadline > `now + 1h` or `screenOffAtMs > now` → discard.
+- Load also discards on a future `screenOffAtMs` and on implausible future anchors (deadline/start more than the relevant total + 60 s grace ahead of `now`) — there is no `now + 1h` unknown-boot rule (`data/SessionStore.kt:31-51`).
 
 ### 4.3 Start-on-Boot
 
-- `BootReceiver` calls `VisionTimerService.start(context)` if `preferences.startOnBoot == true`.
-- Service `RESTORE` action loads session; if none valid, starts fresh `Working`.
+- On both `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`, `BootReceiver` clears the saved snapshot on the write lane first, then reads prefs; only if `preferences.startOnBoot == true` does it call `VisionTimerService.start(context)` (`ACTION_START`, fresh session — the previous session is never restored via boot/update).
+- Service `RESTORE` action is a no-op on a live service; restore runs in `onCreate`. If no valid snapshot, the service `stopSelf()`s (never a fresh `Working` start).
 
 ---
 
@@ -211,7 +211,7 @@ Clamped at read **and** write via `PreferenceLimits`.
 - **compileSdk / targetSdk**: 36
 - **minSdk**: 26
 - **Java / Kotlin**: 21 / 2.0+
-- **Compose BOM**: 2024.10.00+
+- **Compose BOM**: 2026.05.01 (`gradle/libs.versions.toml`)
 - **R8**: Enabled for release (`isMinifyEnabled=true`, `isShrinkResources=true`, `proguard-rules.pro`)
 - **Signing**: Release config **only** created when `KEYSTORE_FILE` env/property present. No debug-keystore fallback (CI fails if secrets missing).
 - **Version resolution** (`app/build.gradle.kts`):
@@ -251,7 +251,7 @@ Clamped at read **and** write via `PreferenceLimits`.
 
 - **No INTERNET permission**: No network code, no analytics, no crash reporting.
 - **No account / auth**: Fully local.
-- **Permissions**: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `SYSTEM_ALERT_WINDOW`, `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM` (removed in manifest? verify).
+- **Permissions**: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `SYSTEM_ALERT_WINDOW`, `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `RECEIVE_BOOT_COMPLETED`, `VIBRATE` (declared in `AndroidManifest.xml`; no `SCHEDULE_EXACT_ALARM`/`USE_EXACT_ALARM`/`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` — the battery flow uses the `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` settings intent).
 - **DataStore**: Preferences + session only. No PII.
 - **Backup**: `allowBackup=true` with `dataExtractionRules` / `backup_rules` (XML).
 - **Signing**: Release keystore only in GitHub secrets. CI fails if missing (no self-signed fallback).
@@ -263,9 +263,9 @@ Clamped at read **and** write via `PreferenceLimits`.
 | Area | Constraint | Rationale |
 |------|------------|-----------|
 | **compileSdk 36** | AboutLibraries 15.x needs 37 → pinned to 14.2.1 | Renovate pins `<15` |
-| **R8** | `proguard-rules.pro` not tracked (generated?) | Release builds shrink; ensure rules cover reflection (Glance, DataStore) |
+| **R8** | `proguard-rules.pro` tracked in git, referenced by `app/build.gradle.kts` (`proguardFiles(...)`) | Release builds shrink; ensure rules cover reflection (Glance, DataStore) |
 | **Natural break** | Screen-off threshold resets work accumulator | Core 20-20-20 rule: "looking away" = break |
-| **Strict mode** | Skip only via hold-to-confirm on break screen | Prevents accidental dismiss |
+| **Strict mode** | Skip only via 2 s hold-to-confirm on break screen (non-strict: plain tap) | Prevents accidental dismiss |
 | **Widget strict mode** | Tap during break opens break screen (not toggle) | Consistent enforcement |
 | **F-Droid** | 3-month active dev requirement | Policy, not technical |
 | **Maven Central** | GitHub runner IPs rate-limited (HTTP 429) | GCS mirror avoids resolution failures |
@@ -301,14 +301,14 @@ Clamped at read **and** write via `PreferenceLimits`.
 │       │   └── SessionWriteLane.kt         # Single-writer lane for session saves
 │       ├── domain/
 │       │   ├── TimerState.kt               # TimerStatus, PauseReason, sessionKey()
-│       │   ├── VisionTimerEngine.kt        # Pure state machine
-│       │   ├── VisionTimerStateHolder.kt   # Singleton StateFlow bridge
+│       │   ├── VisionTimerEngine.kt        # Deadline-based state machine
+│       │   ├── TimerStateStore.kt          # StateFlow bridge (TimerStateStore / TimerStateStoreImpl)
 │       │   └── SessionSnapshot.kt          # Data class + codec
 │       ├── overlay/OverlayManager.kt       # SYSTEM_ALERT_WINDOW break overlay
 │       ├── service/
 │       │   ├── VisionTimerService.kt       # Foreground service, ticker, restore
 │       │   ├── NotificationHelper.kt       # Timer + break notifications
-│       │   ├── SoundAlertHelper.kt         # Sound/vibration prefs → notification
+│       │   ├── SoundAlertHelper.kt         # ToneGenerator + Vibrator alerts (prefs-gated)
 │       │   ├── ScreenStateReceiver.kt      # Screen on/off broadcasts
 │       │   ├── BootReceiver.kt             # Boot completed, package replaced
 │       │   └── CancellableRunCatching.kt   # Coroutine helpers
