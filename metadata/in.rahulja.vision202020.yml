@@ -12,9 +12,9 @@ Repo: https://github.com/xRahul/vision202020.git
 AllowedAPKSigningKeys: 9ec14141874c3a8f2e3843f52582c311880fe5417eb6f097fdf8515db92f2511
 Binaries: https://github.com/xRahul/vision202020/releases/download/v%v/in.rahulja.vision202020-v%v-release.apk
 Builds:
-  - versionName: 1.1.15
-    versionCode: 145
-    commit: 148dc18a1c7f61593d60fe719036a37f1eb02db9
+  - versionName: 1.1.16
+    versionCode: 162
+    commit: abb8ede39d68dac8add99b9ac56a5c506654a2ce
     subdir: app
     gradle:
       - yes
@@ -22,5 +22,5 @@ Builds:
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 UpdateCheckData: version.properties|versionCode=(\d+)|.|versionName=(.+)
-CurrentVersion: 1.1.15
-CurrentVersionCode: 145
+CurrentVersion: 1.1.16
+CurrentVersionCode: 162
