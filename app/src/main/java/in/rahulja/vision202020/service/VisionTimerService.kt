@@ -61,6 +61,10 @@ class VisionTimerService : Service() {
     @VisibleForTesting
     internal var beforeRestoreLoad: (suspend () -> Unit)? = null
 
+    /** Test seam: lets a test hold restore after the snapshot load, before the preference read. */
+    @VisibleForTesting
+    internal var beforeRestorePreferences: (suspend () -> Unit)? = null
+
     private lateinit var notificationHelper: NotificationHelper
     internal lateinit var overlayManager: OverlayManager
         private set
@@ -436,8 +440,10 @@ class VisionTimerService : Service() {
             beforeRestoreLoad?.invoke()
             val snapshot = runCatchingCancellable { sessionStore.load(currentBootCount()) }.getOrNull()
             if (explicitCommandReceived) return@launch
+            beforeRestorePreferences?.invoke()
             val prefs = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
                 .getOrDefault(currentPrefs)
+            if (explicitCommandReceived) return@launch
             if (snapshot == null || !snapshot.isResumable) {
                 // A toggle waiting on this restore will start a fresh session; keep the service alive for it.
                 if (pendingToggles > 0) return@launch
