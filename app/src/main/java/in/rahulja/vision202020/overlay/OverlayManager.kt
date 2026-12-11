@@ -82,10 +82,11 @@ class OverlayManager(private val context: Context) {
         appThemeFlow.value = appTheme
         totalSecondsFlow.value = totalSeconds
 
-        // If already showing, verify the overlay is still valid (permission not revoked).
-        // If not valid, dismiss and recreate.
+        // If already showing, verify the overlay is still valid (permission not revoked, view
+        // still attached). A detached window would suppress the notification fallback for the
+        // rest of the break, so reset and fall through to the normal show path.
         if (_isShowing) {
-            if (!canDrawOverlays() || overlayView == null) {
+            if (!canDrawOverlays() || overlayView == null || overlayView?.isAttachedToWindow == false) {
                 dismissOverlay()
             } else {
                 updateCountdown(remainingSeconds)
@@ -175,6 +176,8 @@ class OverlayManager(private val context: Context) {
             }
         } catch (e: Exception) {
             Log.w("OverlayManager", "Failed to update overlay view layout on config change", e)
+            // Same stale-window reset: never keep claiming a broken overlay is showing.
+            dismissOverlay()
         }
     }
 

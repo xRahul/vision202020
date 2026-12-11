@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
@@ -16,8 +17,12 @@ import `in`.rahulja.vision202020.data.sessionDataStore
 import `in`.rahulja.vision202020.domain.PauseReason
 import `in`.rahulja.vision202020.domain.SessionSnapshot
 import `in`.rahulja.vision202020.domain.TimerStatus
+import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -144,5 +149,91 @@ class VisionTimerServiceLifecycleTest {
         assertTrue("timer status must reset to Idle on destroy", VisionTimerService.timerStatus.value is TimerStatus.Idle)
         assertNull(shadowOf(notificationManager()).getNotification(NotificationHelper.NOTIFICATION_ID_TIMER))
         assertNull(shadowOf(notificationManager()).getNotification(NotificationHelper.NOTIFICATION_ID_BREAK))
+    }
+
+    @Test(timeout = 60_000)
+    fun triggerBreakFromPausedWorkingCountsDownAndCompletes() {
+        lockKeyguard(true)
+        val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_START))
+        controller.create().startCommand(0, 1)
+        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working })
+
+        controller.withIntent(intent(VisionTimerService.ACTION_PAUSE)).startCommand(0, 2)
+        assertTrue(
+            awaitCondition { (VisionTimerService.timerStatus.value as? TimerStatus.Working)?.pauseReason == PauseReason.MANUAL }
+        )
+
+        controller.withIntent(intent(VisionTimerService.ACTION_TRIGGER_BREAK)).startCommand(0, 3)
+        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.RestBreak })
+        val atTrigger = (VisionTimerService.timerStatus.value as TimerStatus.RestBreak).remainingSeconds
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        val ticking = VisionTimerService.timerStatus.value
+        assertTrue("break must count down, was $ticking", ticking is TimerStatus.RestBreak && ticking.remainingSeconds < atTrigger)
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertTrue(
+            "break must complete to Working, was ${VisionTimerService.timerStatus.value}",
+            VisionTimerService.timerStatus.value is TimerStatus.Working
+        )
+    }
+
+    @Test(timeout = 60_000)
+    fun nullIntentStickyRestartPostsForegroundImmediately() {
+        notificationManager().cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
+        val gate = CompletableDeferred<Unit>()
+        val controller = Robolectric.buildService(VisionTimerService::class.java, Intent(context, VisionTimerService::class.java))
+        val service = controller.get()
+        service.beforeRestoreLoad = { gate.await() }
+        controller.create().startCommand(0, 1)
+
+        // Restore is still gated open, so foreground state can only come from the immediate
+        // startForeground call on the null-intent path (the Idle collector's plain notify
+        // does not count as foreground).
+        assertNotNull(
+            "null-intent restart must post foreground immediately",
+            shadowOf(service).lastForegroundNotification
+        )
+        assertEquals(
+            NotificationHelper.NOTIFICATION_ID_TIMER,
+            shadowOf(service).lastForegroundNotificationId
+        )
+
+        gate.complete(Unit)
+        assertTrue("nothing-to-resume restart must stop itself", awaitCondition { shadowOf(service).isStoppedBySelf })
+    }
+
+    @Test(timeout = 60_000)
+    fun restoredRestBreakWithScreenOffDoesNotTick() {
+        lockKeyguard(true)
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        shadowOf(powerManager).setIsInteractive(false)
+        try {
+            val now = SystemClock.elapsedRealtime()
+            runBlocking {
+                store.save(
+                    SessionSnapshot(
+                        status = TimerStatus.RestBreak(
+                            remainingSeconds = 20,
+                            totalSeconds = 20,
+                            breakStartedTimestampMs = now
+                        ),
+                        isSessionActive = true,
+                        bootCount = 1,
+                        screenOffAtMs = now
+                    )
+                )
+            }
+            val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
+            controller.create().startCommand(0, 1)
+            assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.RestBreak })
+
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+
+            val status = VisionTimerService.timerStatus.value as TimerStatus.RestBreak
+            assertTrue("no ticking while screen off, remaining was ${status.remainingSeconds}", status.remainingSeconds == 20)
+        } finally {
+            shadowOf(powerManager).setIsInteractive(true)
+        }
     }
 }
