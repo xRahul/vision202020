@@ -47,22 +47,18 @@ open class BootReceiver : BroadcastReceiver() {
     internal open suspend fun handle(context: Context, action: String) {
         val sessionStore = SessionStore(context.applicationContext.sessionDataStore)
         val repository = PreferencesRepositoryImpl(context.applicationContext.dataStore)
-        if (action == Intent.ACTION_BOOT_COMPLETED) {
-            // elapsedRealtime restarted: any saved session is from the previous boot. Clear it
-            // on the shared write lane so no older save can land after the clear. Clear FIRST,
-            // before the preference read, so a read failure cannot skip the clear.
-            withContext(SessionWriteLane.dispatcher) { runCatchingCancellable { sessionStore.clear() } }
-            val prefs = repository.preferencesFlow.first()
-            if (prefs.startOnBoot) {
-                VisionTimerService.start(context)
-            }
-        } else if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            val prefs = repository.preferencesFlow.first()
-            // App updated, not rebooted: boot count hasn't incremented. Don't restore the session
-            // from the old boot — just start fresh if startOnBoot is enabled.
-            if (prefs.startOnBoot) {
-                VisionTimerService.start(context)
-            }
+        // Clear the snapshot on the shared write lane FIRST for both actions, before any
+        // preference read, so no older save can land after the clear and no read failure can
+        // skip it. On BOOT_COMPLETED elapsedRealtime restarted, so any saved session is from
+        // the previous boot; on MY_PACKAGE_REPLACED (app updated, not rebooted) the old session
+        // must not be restored either — a fresh start below replaces it.
+        withContext(SessionWriteLane.dispatcher) {
+            runCatchingCancellable { sessionStore.clear() }
+                .onFailure { Log.w(TAG, "Failed to clear session snapshot for $action", it) }
+        }
+        val prefs = repository.preferencesFlow.first()
+        if (prefs.startOnBoot) {
+            VisionTimerService.start(context)
         }
     }
 

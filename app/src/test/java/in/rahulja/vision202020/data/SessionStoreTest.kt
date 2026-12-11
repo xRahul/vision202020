@@ -126,18 +126,56 @@ class SessionStoreTest {
     }
 
     @Test
-    fun unknownBootCountWithFutureDeadlineIsKeptWhenSnapshotAlsoUnknownBoot() = runTest(testDispatcher) {
+    fun unknownBootCountWithFarFutureDeadlineIsRejected() = runTest(testDispatcher) {
         val now = 1_000_000L
         val snapshot = workingSnapshot(deadline = now + 2 * HOUR_MS, bootCount = -1)
         store.save(snapshot)
 
-        assertEquals(snapshot, store.load(-1, nowElapsedMs = now))
+        assertNull(store.load(-1, nowElapsedMs = now))
+    }
+
+    @Test
+    fun futureWorkingDeadlineIsRejected() = runTest(testDispatcher) {
+        val now = 1_000_000L
+        store.save(workingSnapshot(deadline = now + 10 * 60_000L, bootCount = BOOT))
+
+        assertNull(store.load(BOOT, nowElapsedMs = now))
+    }
+
+    @Test
+    fun futureSnoozedDeadlineIsRejected() = runTest(testDispatcher) {
+        val now = 1_000_000L
+        store.save(
+            SessionSnapshot(
+                TimerStatus.Snoozed(remainingSeconds = 10, totalSeconds = 10, deadlineTimestampMs = now + 10 * 60_000L),
+                isSessionActive = true,
+                bootCount = BOOT,
+                screenOffAtMs = 0L
+            )
+        )
+
+        assertNull(store.load(BOOT, nowElapsedMs = now))
+    }
+
+    @Test
+    fun futureRestBreakStartIsRejected() = runTest(testDispatcher) {
+        val now = 1_000_000L
+        store.save(
+            SessionSnapshot(
+                TimerStatus.RestBreak(remainingSeconds = 10, totalSeconds = 20, breakStartedTimestampMs = now + 120_000L),
+                isSessionActive = true,
+                bootCount = BOOT,
+                screenOffAtMs = 0L
+            )
+        )
+
+        assertNull(store.load(BOOT, nowElapsedMs = now))
     }
 
     @Test
     fun unknownBootCountWithPlausibleDeadlineIsKept() = runTest(testDispatcher) {
         val now = 1_000_000L
-        val snapshot = workingSnapshot(deadline = now + 20 * 60_000L, bootCount = -1)
+        val snapshot = workingSnapshot(deadline = now + 10_000L, bootCount = -1)
         store.save(snapshot)
 
         assertEquals(snapshot, store.load(-1, nowElapsedMs = now))
@@ -148,7 +186,7 @@ class SessionStoreTest {
         val now = 1_000_000L
         // Snapshot has real boot count (5), but current device returns -1;
         // deadline is not far-future, so mismatch alone must reject.
-        store.save(workingSnapshot(deadline = now + 20 * 60_000L, bootCount = BOOT))
+        store.save(workingSnapshot(deadline = now + 10_000L, bootCount = BOOT))
 
         assertNull(store.load(-1, nowElapsedMs = now))
     }
@@ -156,7 +194,7 @@ class SessionStoreTest {
     @Test
     fun unknownBootCountWithFutureScreenOffIsRejected() = runTest(testDispatcher) {
         val now = 1_000_000L
-        store.save(workingSnapshot(deadline = now + 20 * 60_000L, bootCount = -1).copy(screenOffAtMs = now + 5_000L))
+        store.save(workingSnapshot(deadline = now + 10_000L, bootCount = -1).copy(screenOffAtMs = now + 5_000L))
 
         assertNull(store.load(-1, nowElapsedMs = now))
     }
@@ -164,7 +202,7 @@ class SessionStoreTest {
     @Test
     fun unknownBootCountWithPastScreenOffIsKept() = runTest(testDispatcher) {
         val now = 1_000_000L
-        val snapshot = workingSnapshot(deadline = now + 20 * 60_000L, bootCount = -1).copy(screenOffAtMs = now - 5_000L)
+        val snapshot = workingSnapshot(deadline = now + 10_000L, bootCount = -1).copy(screenOffAtMs = now - 5_000L)
         store.save(snapshot)
 
         assertEquals(snapshot, store.load(-1, nowElapsedMs = now))

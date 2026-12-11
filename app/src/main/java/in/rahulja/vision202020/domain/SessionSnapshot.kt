@@ -62,32 +62,60 @@ object SessionSnapshotCodec {
             else -> return null
         }
         val bootCount = parts[2].toIntOrNull() ?: return null
+        // -1 is the unavailable-boot-count sentinel; anything below it is corrupt.
+        if (bootCount < -1) return null
         val screenOffAtMs = parts[3].toLongOrNull() ?: return null
+        if (screenOffAtMs < 0L) return null
         val fields = parts[4].split(":")
         val status = try {
             when (fields[0]) {
-                "I" -> TimerStatus.Idle
+                "I" -> if (fields.size == 1) TimerStatus.Idle else return null
 
-                "W" -> TimerStatus.Working(
-                    remainingSeconds = fields[1].toInt(),
-                    elapsedSeconds = fields[2].toInt(),
-                    totalSeconds = fields[3].toInt(),
-                    pauseReason = PauseReason.valueOf(fields[4]),
-                    deadlineTimestampMs = fields[5].toLong(),
-                    remainingAtPauseMs = fields[6].toLong()
-                )
+                "W" -> {
+                    if (fields.size != 7) return null
+                    val remaining = fields[1].toInt()
+                    val elapsed = fields[2].toInt()
+                    val total = fields[3].toInt()
+                    val deadline = fields[5].toLong()
+                    val remainingAtPause = fields[6].toLong()
+                    // Engine invariants: counts never exceed the total and totals are positive.
+                    if (remaining < 0 || elapsed < 0 || total <= 0 || deadline < 0L || remainingAtPause < 0L) return null
+                    if (remaining > total || elapsed > total) return null
+                    TimerStatus.Working(
+                        remainingSeconds = remaining,
+                        elapsedSeconds = elapsed,
+                        totalSeconds = total,
+                        pauseReason = PauseReason.valueOf(fields[4]),
+                        deadlineTimestampMs = deadline,
+                        remainingAtPauseMs = remainingAtPause
+                    )
+                }
 
-                "R" -> TimerStatus.RestBreak(
-                    remainingSeconds = fields[1].toInt(),
-                    totalSeconds = fields[2].toInt(),
-                    breakStartedTimestampMs = fields[3].toLong()
-                )
+                "R" -> {
+                    if (fields.size != 4) return null
+                    val remaining = fields[1].toInt()
+                    val total = fields[2].toInt()
+                    val started = fields[3].toLong()
+                    if (remaining < 0 || total <= 0 || started < 0L) return null
+                    TimerStatus.RestBreak(
+                        remainingSeconds = remaining,
+                        totalSeconds = total,
+                        breakStartedTimestampMs = started
+                    )
+                }
 
-                "S" -> TimerStatus.Snoozed(
-                    remainingSeconds = fields[1].toInt(),
-                    totalSeconds = fields[2].toInt(),
-                    deadlineTimestampMs = fields[3].toLong()
-                )
+                "S" -> {
+                    if (fields.size != 4) return null
+                    val remaining = fields[1].toInt()
+                    val total = fields[2].toInt()
+                    val deadline = fields[3].toLong()
+                    if (remaining < 0 || total <= 0 || deadline < 0L) return null
+                    TimerStatus.Snoozed(
+                        remainingSeconds = remaining,
+                        totalSeconds = total,
+                        deadlineTimestampMs = deadline
+                    )
+                }
 
                 else -> return null
             }
