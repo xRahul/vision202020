@@ -111,6 +111,42 @@ class VisionTimerServiceBreakDeliveryTest {
     }
 
     @Test
+    fun permissionRevokedMidBreak_postsNotificationFallback() {
+        // Locked start, then direct onUserPresent(): idling while the overlay's
+        // infinite animation runs races the robolectric clock past the break.
+        val service = startBreak(locked = true)
+        lockKeyguard(false)
+        service.onUserPresent()
+        assertTrue(service.overlayManager.isShowing)
+
+        ShadowSettings.setCanDrawOverlays(false)
+        // onUserPresent() routes straight to handleStateChange() for a RestBreak:
+        // the deterministic public trigger for re-evaluating break delivery.
+        service.onUserPresent()
+
+        assertFalse("revoked overlay must be dismissed", service.overlayManager.isShowing)
+        assertNotNull("break notification fallback must be posted", breakNotification())
+    }
+
+    @Test
+    fun enforcementSwitchToNotificationOnly_dismissesOverlayAndPosts() {
+        // Locked start, then direct onUserPresent() (see above): no idle while showing.
+        val service = startBreak(locked = true)
+        lockKeyguard(false)
+        service.onUserPresent()
+        assertTrue(service.overlayManager.isShowing)
+
+        runBlocking {
+            PreferencesRepositoryImpl(context.dataStore).updateEnforcementMode(EnforcementMode.NOTIFICATION_ONLY)
+        }
+
+        assertTrue(
+            "overlay must dismiss and notification must post",
+            awaitCondition { !service.overlayManager.isShowing && breakNotification() != null }
+        )
+    }
+
+    @Test
     fun breakAlertPostedOncePerBreak() {
         startBreak(locked = true)
         notificationManager().cancel(NotificationHelper.NOTIFICATION_ID_BREAK)

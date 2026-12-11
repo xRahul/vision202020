@@ -30,7 +30,7 @@ data class SessionSnapshot(
     val status: TimerStatus,
     val isSessionActive: Boolean,
     val bootCount: Int,
-    val screenOffAtMs: Long? = null
+    val screenOffAtMs: Long
 )
 ```
 
@@ -38,8 +38,8 @@ data class SessionSnapshot(
 |-------|------|---------|
 | `status` | `TimerStatus` | Current timer state |
 | `isSessionActive` | `Boolean` | True if a 20-20-20 session is in progress |
-| `bootCount` | `Int` | Incremented on each app start; detects cold start |
-| `screenOffAtMs` | `Long?` | Timestamp when screen went off; used for auto-resume logic |
+| `bootCount` | `Int` | `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); scopes the snapshot to one boot |
+| `screenOffAtMs` | `Long` | `elapsedRealtime` at screen-off (`0` = screen on); used for auto-resume logic |
 
 ### UserPreferences
 
@@ -62,10 +62,10 @@ data class UserPreferences(
 
 | Field | Default | Range / Values |
 |-------|---------|----------------|
-| `workDurationMinutes` | 20 | 1–120 |
-| `restDurationSeconds` | 20 | 5–300 |
-| `naturalBreakMinutes` | 5 | 1–60 |
-| `snoozeMinutes` | 5 | 1–60 |
+| `workDurationMinutes` | 20 | 10–30 |
+| `restDurationSeconds` | 20 | 15–60 |
+| `naturalBreakMinutes` | 5 | 2–15 |
+| `snoozeMinutes` | 5 | 1–10 |
 | `enforcementMode` | NOTIFICATION | `NOTIFICATION`, `FULLSCREEN`, `OVERLAY` |
 | `strictMode` | false | — |
 | `soundEnabled` | true | — |
@@ -77,17 +77,18 @@ data class UserPreferences(
 
 Encodes/decodes `SessionSnapshot` to/from `String` for `DataStore` storage.
 
-- **Format**: JSON (Kotlinx Serialization)
-- **Key**: `session_snapshot`
-- **Version field**: `schemaVersion` (Int, current = 1)
+- **Format**: Pipe-delimited v2 string: `2|<active 0/1>|<bootCount>|<screenOffAtMs>|<body>` (`SessionSnapshotCodec.VERSION = "2"`)
+- **Key**: `active_session_snapshot`
+- **Version field**: Leading `2`; `decode()` rejects any other version (returns `null`)
 
-```kotlin
-@Serializable
-data class PersistedSnapshot(
-    val schemaVersion: Int = 1,
-    val snapshot: SessionSnapshot
-)
-```
+**Body formats** (colon-joined after the fourth `|`):
+
+| Body | State | Fields |
+|------|-------|--------|
+| `I` | `Idle` | — |
+| `W:<remainingSeconds>:<elapsedSeconds>:<totalSeconds>:<pauseReason>:<deadlineTimestampMs>:<remainingAtPauseMs>` | `Working` | As listed |
+| `R:<remainingSeconds>:<totalSeconds>:<breakStartedTimestampMs>` | `RestBreak` | As listed |
+| `S:<remainingSeconds>:<totalSeconds>:<deadlineTimestampMs>` | `Snoozed` | As listed |
 
 ---
 
@@ -227,18 +228,18 @@ fun TimerStateMachine.transition(
 
 ### SessionSnapshot Invariants
 
-1. `bootCount` monotonically increases across app starts
+1. `bootCount` equals `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); a mismatch on load discards the snapshot
 2. `isSessionActive == true` iff `status != Idle`
-3. `screenOffAtMs` non-null only when `status` is `Working` with `pauseReason == SCREEN_OFF`
+3. `screenOffAtMs` is `0` when the screen is on, otherwise the `elapsedRealtime` at screen-off; a future value on load discards the snapshot
 
 ### UserPreferences Constraints
 
 | Field | Constraint |
 |-------|------------|
-| `workDurationMinutes` | `1..120` |
-| `restDurationSeconds` | `5..300` |
-| `naturalBreakMinutes` | `1..60` |
-| `snoozeMinutes` | `1..60` |
+| `workDurationMinutes` | `10..30` |
+| `restDurationSeconds` | `15..60` |
+| `naturalBreakMinutes` | `2..15` |
+| `snoozeMinutes` | `1..10` |
 | `enforcementMode` | Enum validity enforced by sealed class |
 | `appTheme` | Enum validity enforced by sealed class |
 
@@ -252,33 +253,17 @@ fun TimerStateMachine.transition(
 
 ## Serialization
 
-### SessionSnapshot → DataStore (JSON)
+### SessionSnapshot → DataStore (pipe format v2)
 
-```json
-{
-  "schemaVersion": 1,
-  "snapshot": {
-    "status": {
-      "type": "WORKING",
-      "remainingSeconds": 1140,
-      "elapsedSeconds": 60,
-      "totalSeconds": 1200,
-      "pauseReason": "NONE",
-      "deadlineTimestampMs": 1701234567890,
-      "remainingAtPauseMs": 0
-    },
-    "isSessionActive": true,
-    "bootCount": 3,
-    "screenOffAtMs": null
-  }
-}
+```
+2|1|3|0|W:1140:60:1200:NONE:123456789:0
 ```
 
-**Status type discriminators**: `IDLE`, `WORKING`, `REST_BREAK`, `SNOOZED`
+Header fields: version (`2`), active flag (`1`/`0`), `bootCount`, `screenOffAtMs`. The body is one of `I`, `W:...`, `R:...`, or `S:...` (see SessionSnapshotCodec above). Example: an active `Working` snapshot (`remainingSeconds=1140`, `elapsedSeconds=60`, `totalSeconds=1200`, `pauseReason=NONE`) saved at boot count `3` with the screen on (`screenOffAtMs=0`).
 
 ### UserPreferences → DataStore (Preferences Proto)
 
-Stored as typed `Preferences` keys (not JSON):
+Stored as typed `Preferences` keys:
 
 | Key | Type | Example |
 |-----|------|---------|
@@ -295,7 +280,7 @@ Stored as typed `Preferences` keys (not JSON):
 
 ### Encoding Details
 
-- **SessionSnapshot**: Kotlinx Serialization JSON, UTF-8, single-line compact
+- **SessionSnapshot**: Plain pipe/colon-delimited UTF-8 string (codec v2), single-line
 - **UserPreferences**: AndroidX DataStore `Preferences` (proto-backed), atomic per-key
 - **No binary blobs**: All data human-readable for debugging
 
@@ -305,62 +290,39 @@ Stored as typed `Preferences` keys (not JSON):
 
 ### Schema Versioning
 
-- `schemaVersion` field in `PersistedSnapshot` (Int, starts at 1)
-- Increment on any breaking change to `SessionSnapshot` structure
+- Leading version field in the pipe format (`SessionSnapshotCodec.VERSION = "2"`)
 - `UserPreferences` uses per-key migration (no single version)
 
 ### Migration Rules
 
-| From Version | To Version | Action |
-|--------------|------------|--------|
-| 1 | 2+ | Add `when` branch in `SessionSnapshotCodec.decode()` to handle old JSON shape, map to current data class |
+- No migration: payloads whose version is not `2`, whose field count is not five, or whose fields do not parse decode to `null` and are discarded (fresh start). There is no v1→v2 migration.
 
 ### Migration Implementation
 
+`decode()` guards on the version before parsing the body:
+
 ```kotlin
-object SessionSnapshotCodec {
-    private const val CURRENT_VERSION = 1
-    
-    fun decode(json: String): SessionSnapshot = try {
-        val wrapper = Json.decodeFromString<PersistedSnapshotWrapper>(json)
-        when (wrapper.schemaVersion) {
-            1 -> wrapper.snapshot
-            else -> migrate(wrapper.schemaVersion, wrapper.jsonElement)
-        }
-    } catch (e: SerializationException) {
-        // Corrupt or unknown schema → reset to Idle
-        SessionSnapshot(Idle, false, 0, null)
-    }
-    
-    private fun migrate(fromVersion: Int, element: JsonElement): SessionSnapshot {
-        // Future: transform old structure to current
-        return SessionSnapshot(Idle, false, 0, null)
-    }
-    
-    fun encode(snapshot: SessionSnapshot): String = Json.encodeToString(
-        PersistedSnapshot(CURRENT_VERSION, snapshot)
-    )
-}
+val parts = raw.split("|")
+if (parts.size != 5 || parts[0] != VERSION) return null // VERSION = "2"
 ```
 
 ### Boot Count Migration
 
-- `bootCount` increments on **every** app start (cold or warm)
-- Used to detect first launch after update → trigger preference re-validation
-- No migration needed; monotonic counter survives schema changes
+- `bootCount` is `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); the app does not increment it
+- A mismatch with the current boot count on load discards the snapshot
+- No migration needed
 
 ### Backward Compatibility Guarantees
 
-1. **Additive fields only**: New fields in `SessionSnapshot` must have defaults
-2. **No field removal**: Deprecated fields kept, ignored at read time
-3. **Enum extensibility**: Unknown enum values → fall back to safe default (`NONE`, `NOTIFICATION`, `SYSTEM`)
-4. **Preference keys**: Never rename; add new keys with defaults
+1. **Unknown versions rejected**: Any version other than `2` decodes to `null` → discard
+2. **Corrupt payloads rejected**: Unparsable fields decode to `null` → discard
+3. **Preference keys**: Never rename; add new keys with defaults
 
 ### Rollback Safety
 
-- Old app version reading new schema: `schemaVersion` mismatch → safe reset to `Idle`
-- New app version reading old schema: `when` branch handles known versions → graceful upgrade
-- Corrupted DataStore: `SerializationException` caught → clean `Idle` state
+- Old app version reading new schema: version mismatch → snapshot discarded, fresh start
+- New app version reading old schema: version other than `2` → snapshot discarded, fresh start
+- Corrupted DataStore: decode returns `null` → clean start
 
 ---
 
@@ -368,7 +330,7 @@ object SessionSnapshotCodec {
 
 | Artifact | Storage | Format | Versioning |
 |----------|---------|--------|------------|
-| `SessionSnapshot` | DataStore (String key) | JSON (Kotlinx) | `schemaVersion` in wrapper |
+| `SessionSnapshot` | DataStore (String key) | Pipe-delimited v2 (`2\|<active>\|<bootCount>\|<screenOffAtMs>\|<body>`) | Leading `2`; other versions discarded |
 | `UserPreferences` | DataStore (Preferences) | Proto per-key | Per-key defaults |
 
 All transitions deterministic, time-sourced from `System.currentTimeMillis()`, and survive process death via atomic DataStore writes.

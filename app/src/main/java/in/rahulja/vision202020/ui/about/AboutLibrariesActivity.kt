@@ -1,6 +1,7 @@
 package `in`.rahulja.vision202020.ui.about
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +20,8 @@ import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
 import `in`.rahulja.vision202020.data.UserPreferences
 import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
+import java.io.IOException
+import kotlinx.coroutines.flow.catch
 
 class AboutLibrariesActivity : ComponentActivity() {
 
@@ -29,9 +32,17 @@ class AboutLibrariesActivity : ComponentActivity() {
             ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
             ?: AppThemeMode.OLED_BLACK
         val repository = PreferencesRepositoryImpl(applicationContext.dataStore)
+        // Hoisted out of composition (lint): catch without emit, initial theme retained on failure.
+        val safePreferencesFlow = repository.preferencesFlow.catch { exception ->
+            if (exception is IOException) {
+                Log.w(TAG, "Preferences read failed; keeping initial theme", exception)
+            } else {
+                throw exception
+            }
+        }
 
         setContent {
-            val preferences by repository.preferencesFlow
+            val preferences by safePreferencesFlow
                 .collectAsStateWithLifecycle(initialValue = UserPreferences(appTheme = initialTheme))
 
             VisionTheme(appTheme = preferences.appTheme) {
@@ -52,5 +63,6 @@ class AboutLibrariesActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_THEME = "extra_theme"
+        private const val TAG = "AboutLibraries"
     }
 }

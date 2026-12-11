@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -363,7 +364,7 @@ private fun BreakCountdownCircle(
         val spokenDescription = spokenTimeRemaining(announcedSeconds)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.semantics(mergeDescendants = true) {
+            modifier = Modifier.clearAndSetSemantics {
                 contentDescription = spokenDescription
                 liveRegion = LiveRegionMode.Polite
             }

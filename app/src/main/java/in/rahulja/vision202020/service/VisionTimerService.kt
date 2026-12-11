@@ -35,18 +35,17 @@ import `in`.rahulja.vision202020.domain.VisionTimerEngine
 import `in`.rahulja.vision202020.domain.sessionKey
 import `in`.rahulja.vision202020.overlay.OverlayManager
 import `in`.rahulja.vision202020.widget.VisionGlanceWidget
-import kotlinx.coroutines.CancellationException
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -63,6 +62,10 @@ class VisionTimerService : Service() {
     @VisibleForTesting
     internal var beforeRestoreLoad: (suspend () -> Unit)? = null
 
+    /** Test seam: lets a test hold restore after the snapshot load, before the preference read. */
+    @VisibleForTesting
+    internal var beforeRestorePreferences: (suspend () -> Unit)? = null
+
     private lateinit var notificationHelper: NotificationHelper
     internal lateinit var overlayManager: OverlayManager
         private set
@@ -77,7 +80,7 @@ class VisionTimerService : Service() {
     /** Write-only mutator for the service. */
     private lateinit var timerStateMutator: TimerStateMutator
 
-    private var currentPrefs = UserPreferences()
+    private var currentPrefs = UserPreferences(strictMode = true)
     private var previousStatus: TimerStatus? = null
     private var lastWidgetUpdateMs: Long = 0L
     private var lastTimerNotificationKey: String? = null
@@ -96,6 +99,7 @@ class VisionTimerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         // Channels are created once in VisionApplication.onCreate, which always runs first.
         notificationHelper = NotificationHelper(this)
         overlayManager = OverlayManager(this)
@@ -115,28 +119,52 @@ class VisionTimerService : Service() {
 
         screenReceiver = ScreenStateReceiver(
             onScreenOn = {
+                val keyBefore = engine.state.value.sessionKey()
                 engine.onScreenOn()
                 if (engine.isSessionActive) {
                     startTickerIfRunning()
                 }
                 handleStateChange(engine.state.value)
+                // Screen-on may not emit a new state (RestBreak/Snoozed/paused): persist the
+                // cleared timestamp directly. A changed key is already saved by the collector.
+                if (engine.isSessionActive && engine.state.value.sessionKey() == keyBefore) {
+                    saveSessionSnapshot(engine.state.value)
+                }
             },
             onUserPresent = { onUserPresent() },
             onScreenOff = {
+                val keyBefore = engine.state.value.sessionKey()
                 engine.onScreenOff()
                 overlayManager.dismissOverlay()
                 // Zero wakeups while the screen is off: the engine keeps the deadline.
                 stopTicker()
+                // Screen-off emits only for running Working; in every other active state persist
+                // the new timestamp directly. A changed key is already saved by the collector.
+                if (engine.isSessionActive && engine.state.value.sessionKey() == keyBefore) {
+                    saveSessionSnapshot(engine.state.value)
+                }
             }
         )
         screenReceiver.register(this)
         syncInteractiveState()
 
         serviceScope.launch {
-            repo.preferencesFlow.collect { prefs ->
-                currentPrefs = prefs
-                engine.updatePreferences(prefs)
-            }
+            runCatchingCancellable {
+                repo.preferencesFlow
+                    .catch { exception ->
+                        if (exception is IOException) {
+                            Log.w(TAG, "Preferences read failed; keeping last known preferences", exception)
+                        } else {
+                            throw exception
+                        }
+                    }
+                    .collect { prefs ->
+                        val enforcementChanged = prefs.enforcementMode != currentPrefs.enforcementMode
+                        currentPrefs = prefs
+                        engine.updatePreferences(prefs)
+                        if (enforcementChanged) handleStateChange(engine.state.value)
+                    }
+            }.onFailure { Log.w(TAG, "Preferences read failed; keeping last known preferences", it) }
         }
 
         serviceScope.launch {
@@ -146,35 +174,37 @@ class VisionTimerService : Service() {
             }
         }
 
-        // Persist only real transitions, not every one-second tick. Screen-off time is part of
-        // the key so screen-off/on transitions persist too.
-        engine.state
-            .map { status -> status to (engine.screenOffAtMs != 0L) }
-            .distinctUntilChanged { old, new ->
-                old.first.sessionKey() == new.first.sessionKey() && old.second == new.second
-            }
-            .let { flow ->
-                serviceScope.launch {
-                    flow.collect { (status, _) ->
-                        // The initial Idle must not overwrite the saved session before restore has read it.
-                        if (restoreJob?.isActive == true && status is TimerStatus.Idle && !engine.isSessionActive) {
-                            return@collect
-                        }
-                        // Build on the main thread; only the write runs on the IO lane.
-                        val snapshot = SessionSnapshot(
-                            status = status,
-                            isSessionActive = engine.isSessionActive,
-                            bootCount = currentBootCount(),
-                            screenOffAtMs = engine.screenOffAtMs
-                        )
-                        applicationScope.launch(SessionWriteLane.dispatcher) {
-                            runCatchingCancellable { sessionStore.save(snapshot) }
-                        }
+        // Persist only real transitions, not every one-second tick. Screen-off/on changes that
+        // emit no new state are saved directly by the receiver callbacks above.
+        serviceScope.launch {
+            engine.state
+                .distinctUntilChangedBy { it.sessionKey() }
+                .collect { status ->
+                    // The initial Idle must not overwrite the saved session before restore has read it.
+                    if (restoreJob?.isActive == true && status is TimerStatus.Idle && !engine.isSessionActive) {
+                        return@collect
                     }
+                    saveSessionSnapshot(status)
                 }
-            }
+        }
 
         restoreSessionIfNeeded()
+    }
+
+    /**
+     * Builds the snapshot synchronously on the calling (main) thread, capturing the engine
+     * state and screen-off time at call time; only the write runs on the IO lane.
+     */
+    private fun saveSessionSnapshot(status: TimerStatus) {
+        val snapshot = SessionSnapshot(
+            status = status,
+            isSessionActive = engine.isSessionActive,
+            bootCount = currentBootCount(),
+            screenOffAtMs = engine.screenOffAtMs
+        )
+        applicationScope.launch(SessionWriteLane.dispatcher) {
+            runCatchingCancellable { sessionStore.save(snapshot) }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -437,8 +467,10 @@ class VisionTimerService : Service() {
             beforeRestoreLoad?.invoke()
             val snapshot = runCatchingCancellable { sessionStore.load(currentBootCount()) }.getOrNull()
             if (explicitCommandReceived) return@launch
-            val prefs = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
-                .getOrDefault(currentPrefs)
+            beforeRestorePreferences?.invoke()
+            val prefsResult = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
+            val prefs = prefsResult.getOrNull()
+            if (explicitCommandReceived) return@launch
             if (snapshot == null || !snapshot.isResumable) {
                 // A toggle waiting on this restore will start a fresh session; keep the service alive for it.
                 if (pendingToggles > 0) return@launch
@@ -451,8 +483,10 @@ class VisionTimerService : Service() {
                 return@launch
             }
             engine.restore(snapshot)
-            currentPrefs = prefs
-            engine.updatePreferences(currentPrefs)
+            if (prefs != null) {
+                currentPrefs = prefs
+                engine.updatePreferences(prefs)
+            }
             syncInteractiveState()
             if (!startForegroundServiceWithNotification()) return@launch
             startTickerIfRunning()
@@ -504,6 +538,10 @@ class VisionTimerService : Service() {
                         onSkip = { engine.completeBreak() },
                         onSnooze = { engine.snooze(currentPrefs.snoozeMinutes * 60) }
                     )
+                } else if (overlayManager.isShowing) {
+                    // Overlay no longer wanted/available (mode switched or permission revoked
+                    // mid-break): drop the stale showing flag so the fallback below can post.
+                    overlayManager.dismissOverlay()
                 }
                 if (overlayManager.isShowing) {
                     if (breakAlertPosted) {
@@ -569,24 +607,23 @@ class VisionTimerService : Service() {
     }
 
     override fun onDestroy() {
-        val notificationManager =
-            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // Cancel all child coroutines; cancel() is cooperative but we also launch a cleanup
-        // on IO dispatcher to handle any blocking calls that may not yield immediately.
         serviceScope.cancel()
-        applicationScope.launch(Dispatchers.IO) {
-            try {
-                ensureActive()
-                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
-                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
-                screenReceiver.unregister(this@VisionTimerService)
-                overlayManager.dismissOverlay()
-                soundAlertHelper.release()
-                stopTicker()
-                timerStateMutator.updateStatus(TimerStatus.Idle)
-            } catch (e: CancellationException) {
-                // Expected when applicationScope is cancelled; ignore.
-            }
+        // Synchronous on the main thread: dismissOverlay drives a LifecycleRegistry, which
+        // must not be touched from a background dispatcher. Lateinit guards keep a partial
+        // onCreate (destroy before init finished) from crashing here.
+        if (::screenReceiver.isInitialized) screenReceiver.unregister(this)
+        if (::overlayManager.isInitialized) overlayManager.dismissOverlay()
+        if (::soundAlertHelper.isInitialized) soundAlertHelper.release()
+        stopTicker()
+        // Shared state (notifications, singleton Idle) only when this instance is the
+        // active one, so a stale instance cannot cancel a replacement's notifications.
+        if (activeInstance === this) {
+            val notificationManager =
+                getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            notificationManager?.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
+            notificationManager?.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+            if (::timerStateMutator.isInitialized) timerStateMutator.updateStatus(TimerStatus.Idle)
+            activeInstance = null
         }
         super.onDestroy()
     }
@@ -611,6 +648,8 @@ class VisionTimerService : Service() {
         private const val TAG = "VisionTimerService"
 
         const val WIDGET_UPDATE_INTERVAL_MS = 5000L
+
+        @Volatile private var activeInstance: VisionTimerService? = null
 
         // Set in onCreate(); accessed by tile, widget, and UI for the live timer state.
         private var instanceTimerStateStore: TimerStateStore = TimerStateStoreImpl()

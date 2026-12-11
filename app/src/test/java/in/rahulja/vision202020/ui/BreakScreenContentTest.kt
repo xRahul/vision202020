@@ -48,7 +48,7 @@ class BreakScreenContentTest {
         }
 
         composeTestRule.onNodeWithText("Rest Your Eyes").assertIsDisplayed()
-        composeTestRule.onNodeWithText("15").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("15 seconds remaining").assertIsDisplayed()
         composeTestRule.onNodeWithText("Snooze 5m").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Skip Break").performScrollTo().assertIsDisplayed()
 
@@ -76,7 +76,7 @@ class BreakScreenContentTest {
         composeTestRule.onNodeWithText("Rest Your Eyes").assertIsDisplayed()
         composeTestRule.onNodeWithText("Snooze 5m").assertIsDisplayed()
         composeTestRule.onNodeWithText("Skip Break").assertIsDisplayed()
-        composeTestRule.onNodeWithText("12").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("15 seconds remaining").assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Snooze 5m").performClick()
         assertTrue("onSnooze should be triggered", snoozed)
@@ -157,12 +157,14 @@ class BreakScreenContentTest {
             }
         }
 
+        composeTestRule.onNodeWithText("15").assertDoesNotExist()
         val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
         composeTestRule.onNode(polite).assertExists()
         composeTestRule.onNodeWithContentDescription("15 seconds remaining").assertExists()
         // Same 5-second bucket: no new announcement text.
         remaining = 14
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("14").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("15 seconds remaining").assertExists()
         remaining = 10
         composeTestRule.waitForIdle()

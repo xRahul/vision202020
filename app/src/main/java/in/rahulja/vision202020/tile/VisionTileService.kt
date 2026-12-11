@@ -9,12 +9,14 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.util.Log
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
 import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.domain.TimerStatus
 import `in`.rahulja.vision202020.service.NotificationHelper
 import `in`.rahulja.vision202020.service.VisionTimerService
+import `in`.rahulja.vision202020.service.runCatchingCancellable
 import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
 import `in`.rahulja.vision202020.ui.main.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -36,17 +38,19 @@ open class VisionTileService : TileService() {
     private var strictJob: Job? = null
 
     /** Latest strict-mode preference, collected while the tile is listening. */
-    internal var strictMode = false
+    internal var strictMode = true
 
     override fun onStartListening() {
         super.onStartListening()
         // Eagerly populate strict mode from prefs so onClick() sees it even if the flow
         // hasn't emitted yet (race on first tap after reboot).
         serviceScope.launch {
-            PreferencesRepositoryImpl(applicationContext.dataStore)
-                .preferencesFlow
-                .first()
-                .let { strictMode = it.strictMode }
+            runCatchingCancellable {
+                PreferencesRepositoryImpl(applicationContext.dataStore)
+                    .preferencesFlow
+                    .first()
+                    .let { strictMode = it.strictMode }
+            }.onFailure { Log.w(TAG, "Preferences read failed; keeping last known strict mode", it) }
         }
         observerJob?.cancel()
         observerJob = serviceScope.launch {
@@ -56,10 +60,12 @@ open class VisionTileService : TileService() {
         }
         strictJob?.cancel()
         strictJob = serviceScope.launch {
-            PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow
-                .map { it.strictMode }
-                .distinctUntilChanged()
-                .collect { strictMode = it }
+            runCatchingCancellable {
+                PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow
+                    .map { it.strictMode }
+                    .distinctUntilChanged()
+                    .collect { strictMode = it }
+            }.onFailure { Log.w(TAG, "Preferences read failed; keeping last known strict mode", it) }
         }
     }
 
@@ -162,6 +168,8 @@ open class VisionTileService : TileService() {
     }
 
     companion object {
+        private const val TAG = "VisionTileService"
+
         fun mapStatusToTileState(context: Context, status: TimerStatus): Pair<Int, String> = when (status) {
             is TimerStatus.Idle -> Pair(
                 Tile.STATE_INACTIVE,

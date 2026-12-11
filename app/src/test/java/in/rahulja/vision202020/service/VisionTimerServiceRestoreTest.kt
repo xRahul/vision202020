@@ -120,6 +120,60 @@ class VisionTimerServiceRestoreTest {
     }
 
     @Test
+    fun startDuringRestorePreferences_survivesRestore() {
+        saveRunningWorking()
+        val controller = Robolectric.buildService(VisionTimerService::class.java, restoreIntent())
+        val service = controller.get()
+        val reached = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        service.beforeRestorePreferences = {
+            reached.complete(Unit)
+            gate.await()
+        }
+        controller.create().startCommand(0, 1)
+        assertTrue("restore should reach the preference gate", awaitCondition { reached.isCompleted })
+
+        controller.withIntent(command(VisionTimerService.ACTION_START)).startCommand(0, 2)
+        gate.complete(Unit)
+
+        val survived = awaitCondition {
+            service.restoreJob?.isActive == false &&
+                (VisionTimerService.timerStatus.value as? TimerStatus.Working)?.let {
+                    it.elapsedSeconds < 60 && it.remainingSeconds > 1000
+                } == true
+        }
+
+        assertTrue("explicit START must survive restore: ${VisionTimerService.timerStatus.value}", survived)
+        assertFalse(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test
+    fun stopDuringRestorePreferences_staysStopped() {
+        saveRunningWorking()
+        val controller = Robolectric.buildService(VisionTimerService::class.java, restoreIntent())
+        val service = controller.get()
+        val reached = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        service.beforeRestorePreferences = {
+            reached.complete(Unit)
+            gate.await()
+        }
+        controller.create().startCommand(0, 1)
+        assertTrue("restore should reach the preference gate", awaitCondition { reached.isCompleted })
+
+        controller.withIntent(command(VisionTimerService.ACTION_STOP)).startCommand(0, 2)
+        gate.complete(Unit)
+
+        val stayedStopped = awaitCondition {
+            service.restoreJob?.isActive == false &&
+                VisionTimerService.timerStatus.value is TimerStatus.Idle &&
+                runBlocking { store.load(currentBootCount = 1, nowElapsedMs = 0L) } == null
+        }
+
+        assertTrue("explicit STOP must stay stopped: ${VisionTimerService.timerStatus.value}", stayedStopped)
+    }
+
+    @Test
     fun pauseDuringRestoreAppliesToRestoredSession() {
         saveRunningWorking()
         val controller = Robolectric.buildService(VisionTimerService::class.java, restoreIntent())

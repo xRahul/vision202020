@@ -32,8 +32,8 @@
 | **States** | `STATE_ACTIVE` (timer running), `STATE_INACTIVE` (idle), `STATE_UNAVAILABLE` (permission denied) |
 | **Tap Action** | Broadcast `ACTION_TOGGLE_TIMER` via `TileService#onClick()` |
 | **Long Press** | Launch `MainActivity` via `TileService#onStartListening()` pending intent |
-| **Update Frequency** | Push on state change via `Tile#updateTile()`; periodic refresh every 15 min via `AlarmManager` (inexact) |
-| **State Source** | `VisionTimerService` StateFlow `timerState` → `TileService` observes via `LocalBroadcastManager` |
+| **Update Frequency** | Push on state change: the tile collects `VisionTimerService.timerStatus` while listening and calls `Tile#updateTile()`; no periodic refresh |
+| **State Source** | `VisionTimerService.timerStatus` StateFlow collected directly by `VisionTileService` |
 
 **State Transition Diagram**
 
@@ -55,7 +55,7 @@ INACTIVE ──tap──▶ ACTIVE ──tap──▶ INACTIVE
 | **Large Layout** | Small layout + session count, streak, secondary button "Skip" |
 | **State Source** | `VisionTimerService.timerState` (StateFlow) → `GlanceAppWidget.update()` via `glanceWidgetUpdate()` coroutine |
 | **Button Logic** | `if (strictMode && isBreakDue) → startActivity(BreakActivity) else → sendBroadcast(ACTION_TOGGLE_TIMER)` |
-| **Update Throttling** | Debounce 500 ms; max 1 update/30 s; batch via `WorkManager` periodic (15 min) for non-critical refresh |
+| **Update Throttling** | State-driven: the foreground service calls Glance `updateAll` on state change (rate-limited in the service); no periodic refresh |
 | **Deep Link** | Tap widget body → `MainActivity`; buttons → broadcast intents |
 
 **Size Variants**
@@ -128,20 +128,21 @@ onDestroy → removeView → cleanup ViewModelStore
 |-----------|---------------|
 | **Receiver** | `BootReceiver` extending `BroadcastReceiver` |
 | **Intents** | `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `QUICKBOOT_POWERON` (OEM) |
-| **Action** | `bootCount++` (SharedPreferences); if `prefs.startOnBoot` → `startForegroundService(VisionTimerService.ACTION_RESTORE)` |
-| **Service Action** | `ACTION_RESTORE` → `VisionTimerService` reads persisted `TimerState` → resumes countdown if was running |
-| **Restart Policy** | `START_STICKY` (service); `WorkManager` backup schedule (15 min) for Doze |
-| **Boot Count Use** | Analytics (local only); threshold for "first run after update" UI |
+| **Action** | On `BOOT_COMPLETED`: clear the saved session on the write lane, then read prefs; if `prefs.startOnBoot` → `VisionTimerService.start(context)` (`ACTION_START`, fresh). On `MY_PACKAGE_REPLACED`: read prefs; if `startOnBoot` → start fresh (`ACTION_START`); the previous session is NOT restored |
+| **Service Action** | `ACTION_START` → the foreground service starts a fresh session (the boot/update path does not restore the previous snapshot) |
+| **Restart Policy** | `START_STICKY` service restart; no app-level AlarmManager or WorkManager scheduling; WorkManager is present only transitively via Glance. |
+| **Boot Count Use** | Snapshot scoping: the saved `bootCount` (`Settings.Global.BOOT_COUNT`, `-1` if unavailable) must match the current value on load, otherwise the snapshot is discarded |
 
 **Boot Flow**
 
 ```
 BOOT_COMPLETED → BootReceiver.onReceive()
-    → increment bootCount
-    → if startOnBoot: Context.startForegroundService(Intent(ACTION_RESTORE))
-    → VisionTimerService.onStartCommand(ACTION_RESTORE)
-        → restore TimerState from DataStore
-        → if wasRunning: resume countdown, post notifications
+    → clear saved session on SessionWriteLane
+    → read prefs → if startOnBoot: VisionTimerService.start(ACTION_START, fresh)
+
+MY_PACKAGE_REPLACED → BootReceiver.onReceive()
+    → read prefs → if startOnBoot: VisionTimerService.start(ACTION_START, fresh)
+    → previous session is NOT restored
 ```
 
 ---
@@ -155,8 +156,8 @@ BOOT_COMPLETED → BootReceiver.onReceive()
 | **Request** | `Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))` |
 | **Auto-Granted** | **No** — user must approve in system dialog |
 | **Rationale UI** | In-app screen explaining: "Allows timer to run reliably in background" with "Open Settings" button |
-| **Fallback** | If denied: `WorkManager` periodic (15 min) + `AlarmManager` inexact (30 min) to wake service |
-| **Doze/Standby** | `setAndAllowWhileIdle()` for critical break alarms; `setExactAndAllowWhileIdle()` for break start |
+| **Fallback** | If denied: no fallback scheduling — the foreground-service timer continues; the user can allow unrestricted battery use in Settings |
+| **Doze/Standby** | The foreground service keeps the timer running; no exact-alarm wakeups are scheduled |
 
 ---
 
@@ -185,8 +186,8 @@ BOOT_COMPLETED → BootReceiver.onReceive()
 | Glance Widget | Glance + StateFlow | Static widget (last known) | App shortcut | No live timer |
 | Overlay | SYSTEM_ALERT_WINDOW | Full-screen Activity (break) | Notification full-screen | Break only via notification |
 | Notifications | Channels + actions | Basic notification (no actions) | In-app toast | No background alerts |
-| Boot Restore | BOOT_COMPLETED + Service | WorkManager periodic | Manual start | Timer stops on reboot |
-| Battery Opt | Ignore optimizations | WorkManager + AlarmManager | User manual wake | Delayed breaks possible |
+| Boot Restore | BOOT_COMPLETED + Service (`START_STICKY`) | Manual start | — | Timer stops on reboot unless "Start automatically after reboot" is on |
+| Battery Opt | Ignore optimizations | Foreground service (no fallback scheduling) | User manual wake | Delayed breaks possible |
 
 ---
 

@@ -26,8 +26,6 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import `in`.rahulja.vision202020.data.AppThemeMode
 import `in`.rahulja.vision202020.ui.breakui.BreakScreenContent
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,14 +52,9 @@ class OverlayManager(private val context: Context) {
     private var overlayView: View? = null
     private var activeLifecycleOwner: OverlayLifecycleOwner? = null
 
-    // Thread-safe state for cross-thread access (service writes, Compose reads)
-    private val remainingSecondsAtomic = AtomicInteger(20)
-    private val strictModeAtomic = AtomicReference<Boolean>(false)
-    private val snoozeMinutesAtomic = AtomicInteger(5)
-    private val appThemeAtomic = AtomicReference<AppThemeMode>(AppThemeMode.OLED_BLACK)
-
     // StateFlows for Compose observation
     internal val remainingSecondsFlow: MutableStateFlow<Int> = MutableStateFlow(20)
+    internal val totalSecondsFlow: MutableStateFlow<Int> = MutableStateFlow(20)
     internal val strictModeFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
     internal val snoozeMinutesFlow: MutableStateFlow<Int> = MutableStateFlow(5)
     internal val appThemeFlow: MutableStateFlow<AppThemeMode> = MutableStateFlow(AppThemeMode.OLED_BLACK)
@@ -84,12 +77,10 @@ class OverlayManager(private val context: Context) {
         onSnooze: () -> Unit
     ) {
         // Settings may change mid-break; keep the visible overlay in step.
-        strictModeAtomic.set(strictMode)
-        snoozeMinutesAtomic.set(snoozeMinutes)
-        appThemeAtomic.set(appTheme)
         strictModeFlow.value = strictMode
         snoozeMinutesFlow.value = snoozeMinutes
         appThemeFlow.value = appTheme
+        totalSecondsFlow.value = totalSeconds
 
         // If already showing, verify the overlay is still valid (permission not revoked).
         // If not valid, dismiss and recreate.
@@ -104,7 +95,6 @@ class OverlayManager(private val context: Context) {
 
         if (!canDrawOverlays()) return
 
-        remainingSecondsAtomic.set(remainingSeconds)
         remainingSecondsFlow.value = remainingSeconds
 
         val layoutParams = WindowManager.LayoutParams(
@@ -136,10 +126,11 @@ class OverlayManager(private val context: Context) {
                 val remainingSeconds by remainingSecondsFlow.collectAsStateWithLifecycle()
                 val strictMode by strictModeFlow.collectAsStateWithLifecycle()
                 val snoozeMinutes by snoozeMinutesFlow.collectAsStateWithLifecycle()
+                val overlayTotalSeconds by totalSecondsFlow.collectAsStateWithLifecycle()
                 VisionTheme(appTheme = appTheme) {
                     BreakScreenContent(
                         remainingSeconds = remainingSeconds,
-                        totalSeconds = totalSeconds,
+                        totalSeconds = overlayTotalSeconds,
                         strictMode = strictMode,
                         snoozeMinutes = snoozeMinutes,
                         onSkip = {
@@ -173,7 +164,6 @@ class OverlayManager(private val context: Context) {
     fun updateCountdown(remainingSeconds: Int) {
         // If overlay is no longer valid (permission revoked, window removed), don't update.
         if (!_isShowing || overlayView == null || !canDrawOverlays()) return
-        remainingSecondsAtomic.set(remainingSeconds)
         remainingSecondsFlow.value = remainingSeconds
     }
 

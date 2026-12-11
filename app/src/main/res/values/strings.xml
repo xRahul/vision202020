@@ -91,6 +91,7 @@
     <string name="battery_button">Open battery settings</string>
     <string name="about_title">About Vision 20-20-20</string>
     <string name="about_version">Version: v%s</string>
+    <string name="about_version_unknown">Version: unknown</string>
     <string name="about_author">Author: Rahul Jain</string>
     <string name="about_license">License: GNU General Public License v3.0 (GPL-3.0-or-later)</string>
     <string name="about_source">Source Code on GitHub</string>
@@ -141,4 +142,6 @@
     <string name="widget_rest_now">Rest Now</string>
     <string name="widget_resume">Resume</string>
     <string name="widget_open_break">Open</string>
+    <string name="widget_toggle_unavailable">Timer couldn\'t start. Open the app to begin.</string>
+    <string name="preferences_error_message">Couldn\'t save preferences. Your previous settings are still active.</string>
 </resources>
