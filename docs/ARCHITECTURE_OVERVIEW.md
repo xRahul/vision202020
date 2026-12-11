@@ -164,7 +164,7 @@ fun resume(paused: TimerStatus.Working, nowMs: Long): TimerStatus.Working
 fun startNew(prefs: UserPreferences, nowMs: Long): TimerStatus.Working
 ```
 
-**Design**: No Android types. `elapsedRealtimeMs` injected → testable with virtual clock. State machine transitions are pure functions; `tick` is the only suspend function (yields each second via `delay(1000)`).
+**Design**: Deadline-based state machine with an injectable `timeProvider` (default `android.os.SystemClock.elapsedRealtime()` — the engine does import `android.os.SystemClock`, so it is not Android-free) → testable with a fake clock. Transitions are plain functions; `tickSecond()` is **non-suspend** (the service ticker coroutine calls it every second via `delay(1000)`).
 
 ---
 
@@ -312,7 +312,7 @@ Both observe `VisionTimerService.timerStatus` (StateFlow) and `PreferencesReposi
 
 | Aspect | Fixed (Hard Constraint) | Flexible (Design Choice) |
 |--------|------------------------|--------------------------|
-| **Foreground service type** | `foregroundServiceType="timer"` (API 34+) + `FOREGROUND_SERVICE_IMMEDIATE` | — |
+| **Foreground service type** | `specialUse` (manifest `android:foregroundServiceType="specialUse"`; started with `FOREGROUND_SERVICE_TYPE_SPECIAL_USE`) | — |
 | **Overlay permission** | `SYSTEM_ALERT_WINDOW` (user-granted, Settings intent) | Could fall back to full-screen Activity |
 | **Boot completion** | `RECEIVE_BOOT_COMPLETED` → `BootReceiver` clears snapshot, then `ACTION_START` (fresh) | `startOnBoot` pref gates actual start; `ACTION_RESTORE` is a no-op on a live service |
 | **Timer precision** | `SystemClock.elapsedRealtime()` (monotonic) | — |

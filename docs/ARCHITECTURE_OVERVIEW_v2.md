@@ -91,23 +91,24 @@ TimerStateStore.updateStatus(newStatus)  (via VisionTimerService)
 | **Session** | `vision_session` (DataStore, no `.xml` suffix) | Per-boot | `SessionSnapshot`: status, bootCount, work/rest durations | Cleared on boot change or clock restart |
 | **Boot Count** | `Settings.Global.BOOT_COUNT` read live via `BootCount.kt` (`-1` if unavailable); not persisted by the app and not written at `BOOT_COMPLETED` | Per-boot | System boot counter scoping the saved snapshot | System-managed |
 
-**Clock-restart detection** (SessionStore.load):
-- If `snapshot.bootCount != currentBootCount` → discard (different boot)
-- If `screenOffAtMs > now` → discard; also discard implausible future anchors (deadline/start more than the relevant total + 60 s grace ahead of now). There is no `deadline > now + 1h` unknown-boot rule
+**Clock-restart detection** (SessionStore.load, exact bounds, no grace):
+- Current bootCount `-1` (unavailable) → `null` unconditionally: nothing ever restores, no heuristic fallback
+- If `snapshot.bootCount != currentBootCount` → discard (different boot; a saved `-1` mismatches any real count)
+- If `screenOffAtMs > now` → discard; running `Working` (`pauseReason == NONE` only — paused deadline is stale/unchecked) or `Snoozed` deadline `> now + totalSeconds` → discard; `RestBreak` start `> now` → discard. There is no `deadline > now + 1h` unknown-boot rule and no grace period
 **No Room/SQLite** — DataStore suffices for two small key-value records. No query, migration, or indexing needs.
 ---
 ## Degree of Constraint
 | Aspect | Fixed (Hard Constraint) | Flexible (Design Choice) |
 |--------|------------------------|--------------------------|
 | **Timer clock** | `SystemClock.elapsedRealtime()` only — monotonic, no wall-clock | — |
-| **Foreground service type** | `health` (required for ongoing timer on Android 14+) | — |
+| **Foreground service type** | `specialUse` (manifest `android:foregroundServiceType="specialUse"`; service started with `FOREGROUND_SERVICE_TYPE_SPECIAL_USE`) | — |
 | **State ownership** | Single writer: VisionTimerService | — |
 | **DataStore** | Two separate stores (prefs vs session) | — |
 | **Break enforcement** | Overlay requires `SYSTEM_ALERT_WINDOW` | EnforcementMode: NOTIFICATION_ONLY / BLOCKER_OVERLAY |
 | **Strict mode** | Hold-to-skip on break screen/overlay | Toggleable per user |
 | **QS Tile / Widget** | Observe StateFlow, dispatch toggle | Layout, sizes, strings |
 | **Notification channels** | Two channels (timer LOW, break HIGH) | Text, actions, icons |
-| **Theme** | Four modes (OLED_BLACK, DARK, LIGHT, SYSTEM) | Compose implementation |
+| **Theme** | Three modes (OLED_BLACK, DARK, LIGHT) — no SYSTEM mode | Compose implementation |
 | **Engine** | Pure function, deadline-based | Internal state representation |
 | **Testing** | Engine unit tests with fake clock | Integration test coverage |
 ---
