@@ -135,6 +135,18 @@ class OverlayManagerTest {
     }
 
     @Test
+    fun totalSecondsUpdatesWhileShowing() {
+        ShadowSettings.setCanDrawOverlays(true)
+        overlayManager.showBreakOverlay(remainingSeconds = 20, totalSeconds = 20, onSkip = {}, onSnooze = {})
+        assertEquals(20, overlayManager.totalSecondsFlow.value)
+
+        overlayManager.showBreakOverlay(remainingSeconds = 20, totalSeconds = 40, onSkip = {}, onSnooze = {})
+
+        assertEquals(40, overlayManager.totalSecondsFlow.value)
+        overlayManager.dismissOverlay()
+    }
+
+    @Test
     fun addViewFailureDestroysLifecycle() {
         ShadowSettings.setCanDrawOverlays(true)
         val failing = mockk<WindowManager>(relaxed = true)

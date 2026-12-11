@@ -137,8 +137,10 @@ class VisionTimerService : Service() {
 
         serviceScope.launch {
             repo.preferencesFlow.collect { prefs ->
+                val enforcementChanged = prefs.enforcementMode != currentPrefs.enforcementMode
                 currentPrefs = prefs
                 engine.updatePreferences(prefs)
+                if (enforcementChanged) handleStateChange(engine.state.value)
             }
         }
 
@@ -509,6 +511,10 @@ class VisionTimerService : Service() {
                         onSkip = { engine.completeBreak() },
                         onSnooze = { engine.snooze(currentPrefs.snoozeMinutes * 60) }
                     )
+                } else if (overlayManager.isShowing) {
+                    // Overlay no longer wanted/available (mode switched or permission revoked
+                    // mid-break): drop the stale showing flag so the fallback below can post.
+                    overlayManager.dismissOverlay()
                 }
                 if (overlayManager.isShowing) {
                     if (breakAlertPosted) {

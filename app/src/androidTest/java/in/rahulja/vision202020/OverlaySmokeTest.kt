@@ -74,4 +74,26 @@ class OverlaySmokeTest {
         VisionTimerService.completeBreak(context)
         assertTrue("break overlay should disappear", device.wait(Until.gone(By.text(title)), SmokeSupport.TIMEOUT_MS))
     }
+
+    @Test
+    fun notificationOnlyTransition_dismissesOverlay() {
+        VisionTimerService.start(context)
+        VisionTimerService.triggerBreak(context)
+        assertTrue("break overlay should appear", device.wait(Until.hasObject(By.text(title)), SmokeSupport.TIMEOUT_MS))
+
+        runBlocking {
+            PreferencesRepositoryImpl(context.dataStore).updateEnforcementMode(EnforcementMode.NOTIFICATION_ONLY)
+        }
+
+        assertTrue(
+            "break overlay should disappear",
+            device.wait(Until.gone(By.text(title)), SmokeSupport.TIMEOUT_MS)
+        )
+        assertTrue(
+            "break notification should be posted",
+            SmokeSupport.waitFor {
+                notificationManager.activeNotifications.any { it.id == NotificationHelper.NOTIFICATION_ID_BREAK }
+            }
+        )
+    }
 }
