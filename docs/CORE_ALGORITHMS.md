@@ -157,15 +157,13 @@ fun onScreenOn(currentState: TimerState): TimerState {
     }
 }
 
-// Manual pause button
+// Manual pause button — pause() is Working-ONLY (unpaused Working only): it sets
+// pauseReason=MANUAL and remainingAtPauseMs = deadlineMs - now (a duration, >= 0).
+// It never sets any screen-off time, and it is a no-op for RestBreak/Snoozed/Idle.
 fun onManualPause(currentState: TimerState): TimerState {
-    return when (currentState) {
-        is Working, is RestBreak, is Snoozed -> currentState.copy(
-            pauseReason = PauseReason.MANUAL,
-            screenOffAtMs = SystemClock.elapsedRealtime()
-        )
-        else -> currentState
-    }
+    return if (currentState is Working && currentState.pauseReason == PauseReason.NONE)
+        currentState.copy(pauseReason = PauseReason.MANUAL, remainingAtPauseMs = currentState.deadlineMs - now)
+    else currentState
 }
 
 enum class PauseReason { SCREEN_OFF, MANUAL }
@@ -342,7 +340,7 @@ When user updates preferences (work duration, rest duration, natural break minut
 - **Rest duration increased**: Extend rest deadline by delta.
 - **Natural break minutes changed**: Takes effect on next screen on/off cycle (no immediate state change).
 
-Re-anchoring uses the **original `startedAtMs`** to compute elapsed time, then applies new duration from that anchor.
+Re-anchoring derives elapsed time from the **deadline** (`deadlineMs - now`, or `remainingAtPauseMs` when paused — never a persisted tick count/`startedAtMs`), then sets the new remaining/deadline from that elapsed value. (RestBreak elapsed is derived from `breakStartedTimestampMs`.)
 
 ### Pseudocode
 
@@ -418,14 +416,13 @@ fun onPreferenceChanged(key: String) {
 
     val newState = updatePreferences(currentState, oldPrefs, newPrefs)
     SessionStore.save(newState)
-    // Notify UI / ticker of new deadline
-    Ticker.reschedule(newState)
+    // Notify UI; no ticker reschedule exists/needed — tickSecond() recomputes from deadline each tick
 }
 ```
 
 ### Correctness
 
-- **Anchor invariance**: `startedAtMs` never changes during re-anchor. Elapsed time is always `now - startedAtMs`.
+- **Deadline-derived elapsed**: elapsed is recomputed from `deadlineMs` (running) or `remainingAtPauseMs` (paused) at re-anchor time; the new deadline is `now + (newTotal - elapsed)`.
 - **No time travel**: Deadline moves forward or stays; never moves backward past `now`.
 - **Immediate transition fairness**: If new duration ≤ elapsed, transition fires now — user gets no "extra" time from the change.
 - **Natural break threshold**: Change takes effect on next screen event; no retroactive re-evaluation.
@@ -451,8 +448,8 @@ fun onPreferenceChanged(key: String) {
 | Failure | Impact | Mitigation |
 |---------|--------|------------|
 | Preference change not persisted before crash | Old prefs used on restore | Prefs are DataStore writes (suspend); session saves are async on the session write lane |
-| `startedAtMs` not persisted | Cannot re-anchor correctly | `startedAtMs` part of `PersistedTimerState` |
-| Ticker not rescheduled after deadline change | Tick fires at old deadline | `Ticker.reschedule()` called after every `updatePreferences` |
+| Elapsed derivation on restore | Cannot re-anchor correctly if elapsed were tick-counted | No `startedAtMs` is persisted: the codec stores `TimerStatus` fields only (deadline / breakStarted / remainingAtPauseMs); elapsed is recomputed from the deadline |
+| Ticker misses a deadline change | Tick fires at old deadline | No `Ticker.reschedule()` exists or is needed: the ticker loop calls `tickSecond()` every 1 s, which recomputes remaining from the (re-anchored) deadline on every tick |
 
 ---
 
@@ -534,13 +531,9 @@ fun onSnoozeScreenOn(currentState: Snoozed, prefs: Preferences): TimerState {
     }
 }
 
-// Manual pause during snooze
-fun onSnoozeManualPause(currentState: Snoozed): TimerState {
-    return currentState.copy(
-        pauseReason = PauseReason.MANUAL,
-        screenOffAtMs = SystemClock.elapsedRealtime()
-    )
-}
+// Manual pause during snooze: no-op. Snoozed has no MANUAL pause (pause() is Working-only
+// and sets a duration, never a screen-off time); the snooze deadline stands unchanged.
+fun onSnoozeManualPause(currentState: Snoozed): TimerState = currentState
 ```
 
 ### Correctness
@@ -557,7 +550,7 @@ fun onSnoozeManualPause(currentState: Snoozed): TimerState {
 | Snooze duration = 0 | Impossible via prefs (`snoozeMinutes` coerced 1–10); engine also `coerceAtLeast(1)` second on the snooze argument |
 | Multiple rapid snooze presses | Each resets deadline; last press wins |
 | Snooze → screen off ≥ threshold → screen on | Natural break counts as rest → fresh `Working` (snooze discarded) |
-| Snooze → manual pause → screen off → screen on | Manual pause reason preserved; no natural break |
+| Snooze → manual-pause attempt → screen off ≥ threshold → screen on | No MANUAL reason exists in Snoozed (pause() is a no-op there); the long screen-off still counts as a natural break → fresh `Working` |
 | Preference change (snooze duration) while snoozing | No re-anchor: `Snoozed` untouched by `updatePreferences` (Algorithm 4) |
 | Process death during snooze | Restored `deadlineMs`; ticker resumes correctly |
 
@@ -570,8 +563,8 @@ fun onSnoozeManualPause(currentState: Snoozed): TimerState {
 
 | Failure | Impact | Mitigation |
 |---------|--------|------------|
-| Snooze button not disabled during snooze | Re-snooze allowed (by design) | UI disables but logic handles gracefully |
-| Snooze duration > rest duration | User gets longer deferral than rest | Config validation warns; not enforced |
+| Snooze button not disabled during snooze | Re-snooze allowed (by design) | No UI disabling exists (no `enabled=` gate on the snooze button in code); the engine handles re-snooze by resetting the deadline |
+| Snooze duration > rest duration | User gets longer deferral than rest | No such warning exists in prefs/engine; the `snoozeMinutes` pref (1–10 min) simply applies as-is |
 | Ticker misses snooze expiry | Immediate RestBreak on next tick | Deadline-based timing ensures no stretch |
 
 ---
@@ -583,7 +576,7 @@ fun onSnoozeManualPause(currentState: Snoozed): TimerState {
 | Deadline-Based Timing | `deadlineMs` absolute, monotonic | `deadlineMs`, `startedAtMs` | Missed ticks (Doze) |
 | Natural Break Detection | Accumulator reset only on SCREEN_OFF ≥ threshold | `screenOffAtMs`, `pauseReason` | Rapid screen toggles |
 | Clock-Restart Validation | Real boot-count match required (current `-1` ⇒ nothing restores); exact future-anchor bounds, no grace | `savedBootCount`, `savedBootTimeMs` | Unknown boot count (-1) |
-| Preference Changes | Re-anchor from `startedAtMs`, no time travel | None (uses existing) | Duration reduced below elapsed |
+| Preference Changes | Re-anchor Working from deadline/`remainingAtPauseMs`, RestBreak from `breakStartedTimestampMs`; Snoozed untouched | None (uses existing) | Duration reduced below elapsed |
 | Snooze Handling | Tick expiry → fresh RestBreak; natural break on screen-on → fresh Working | Uses base fields only | Natural break during snooze |
 
 ---

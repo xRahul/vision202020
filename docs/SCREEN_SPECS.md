@@ -48,7 +48,7 @@
 | State | Visual Elements | Text Content | Primary Action | Secondary Action | Accessibility Labels |
 |-------|-----------------|--------------|----------------|------------------|----------------------|
 | **Countdown** | • Full-screen circular progress (blue→green gradient)<br>• Large center: SS remaining<br>• "Look 20ft away" illustration (animated eyes)<br>• Skip button (bottom, ghost)<br>• Snooze button (bottom, outlined) | Title: "Break Time"<br>Instruction: "Look at something 20 feet away for 20 seconds"<br>Skip: "Skip break"<br>Snooze: "Snooze {snoozeMinutes} minutes" (pref, default 5, range 1–10) | Auto-complete (0:00) → dismiss overlay, return to Main **Working** | Skip: non-strict = plain tap → complete break + dismiss; strict = 2 s hold (TalkBack: confirm dialog) → complete break<br>Snooze → immediate snooze with the `snoozeMinutes` pref (no sheet/dialog) | Progress: "Break timer, {seconds} seconds remaining"<br>Instruction: "Look 20 feet away for 20 seconds"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
-| **Hold-to-skip** | • Countdown UI + hold overlay (semi-transparent)<br>• "Hold to skip" prompt with fill animation<br>• Cancel zone (tap outside) | "Hold to skip break…"<br>Progress ring around button | Hold 2s → skip confirmed → dismiss | Release / tap outside → return to **Countdown** | "Hold to skip break, 2 seconds. Release to cancel." |
+| **Hold-to-skip** | • Countdown UI + hold affordance on the Skip button<br>• "Hold to skip" prompt with fill animation<br>• No cancel zone: releasing early cancels the hold | "Hold to skip break…"<br>Progress ring around button | Hold 2s → skip confirmed → dismiss | Release before 2s → hold cancels → stays on **Countdown** | "Hold to skip break, 2 seconds. Release to cancel." |
 | **Snooze (immediate)** | • No sheet or dialog: the Snooze button acts immediately<br>• Label renders the `snoozeMinutes` pref | Snooze: "Snooze {snoozeMinutes} minutes" | Tap Snooze → service snooze (`snoozeMinutes` pref) → dismiss overlay, Main → **Snoozed**; break resumes after the snooze | — | "Delay break by {snoozeMinutes} minutes" |
 
 ---
@@ -57,8 +57,8 @@
 
 | State | Visual | Label | Tap Action | Accessibility |
 |-------|--------|-------|------------|---------------|
-| **Active (running)** | • Icon: timer (filled)<br>• Background: accent color (enabled tint)<br>• Badge: "ON" | "Vision 20-20-20: Running" | `VisionTimerService.toggle()` → service resolves (pause/resume/complete per state) | "Vision 20-20-20 running. Tap to toggle." |
-| **Inactive (idle)** | • Icon: timer (outline)<br>• Background: neutral (disabled tint)<br>• Badge: "OFF" | "Vision 20-20-20: Stopped" | `VisionTimerService.toggle()` → start fresh session from Idle | "Vision 20-20-20 stopped. Tap to start." |
+| **Active (running)** | • Icon: `ic_stat_vision` (single icon for both states)<br>• Tile state: `STATE_ACTIVE` | "Vision 20-20-20: Running" | `VisionTimerService.toggle()` → service resolves (pause/resume/complete per state) | "Vision 20-20-20 running. Tap to toggle." |
+| **Inactive (idle)** | • Icon: `ic_stat_vision` (same single icon)<br>• Tile state: `STATE_INACTIVE` (paused Working also maps here) | "Vision 20-20-20: Stopped" | `VisionTimerService.toggle()` → start fresh session from Idle | "Vision 20-20-20 stopped. Tap to start." |
 
 There is **no long-press action** on the tile (no long-press handling in code; the platform default applies). `onStartListening()` only collects `timerStatus` + the strict-mode pref.
 
@@ -71,7 +71,7 @@ There is **no long-press action** on the tile (no long-press handling in code; t
 | Element | Spec | State Variants |
 |---------|------|----------------|
 | Status text | 1 line, 14sp, centered | **Idle**: "Tap to start"<br>**Working**: "{MM:SS} left"<br>**Break**: "Break {SS}s"<br>**Snoozed**: "Snooze {MM:SS}" |
-| Action button | Full-width, 32dp height, 12sp | **Idle/Working**: "Start / Pause"<br>**Break (non-strict)**: "Skip" (toggle completes the break)<br>**Break (strict)**: "Open break" → opens the break screen (does NOT skip)<br>**Snoozed**: "Start break" |
+| Action button | Full-width, 32dp height, 12sp | **Idle/Working**: "Start / Pause"<br>**Break (non-strict)**: "Skip" (toggle completes the break)<br>**Break (strict)**: "Open" → opens the break screen (does NOT skip)<br>**Snoozed**: "Start break" |
 | Tap target | Button only (no clickable body; title row hidden at small height) | Button → toggle callback / open-break (strict); no body tap target |
 
 #### Large (180×110 dp)
@@ -80,7 +80,7 @@ There is **no long-press action** on the tile (no long-press handling in code; t
 |---------|------|----------------|
 | Title | 1 line, 16sp, bold, top | "Vision 20-20-20" (shown only when height ≥ large; hidden at small) |
 | Status text | 1 line, 14sp, below title | Same as Small |
-| Action button | Full-width, 36dp height, 14sp | Same labels as Small (incl. strict "Open break") |
+| Action button | Full-width, 36dp height, 14sp | Same labels as Small (incl. strict "Open") |
 | Tap target | Title row only (clickable → Main screen S01); button per above; widget body otherwise not clickable | Title tap → MainActivity; button → toggle / open-break |
 
 ---
@@ -163,7 +163,7 @@ flowchart TD
     C -->|Cancel| A
     A -->|Tap Snooze| F[Dismiss overlay, Main→Snoozed]
     F -->|Snooze timer expires| G[Break: Countdown]
-    F -->|Tap Dismiss on Snoozed| G
+    F -->|Tap Snoozed button Rest Now| G
 ```
 
 **Details:**
@@ -171,6 +171,7 @@ flowchart TD
 - Strict hold-to-skip: press-and-hold Skip for 2 s (`HOLD_TO_SKIP_MS`); releasing early cancels the hold
 - Strict TalkBack path only: the accessibility click action opens the skip confirmation ("Skip this break?" / "Skip" / "Cancel") — this is the strict-mode path, not the regular tap path
 - Snooze: immediate on tap (service snooze with the `snoozeMinutes` pref); there is no snooze confirmation sheet
+- Snoozed is not dismissed by a Dismiss tap: its widget button is labelled "Rest Now" and sends the toggle, which the service resolves to `triggerBreak()` (fresh break)
 - Accessibility: All actions announced via TalkBack
 
 ---
@@ -181,7 +182,7 @@ flowchart TD
 flowchart TD
     A[Settings Screen] -->|Change any setting| B[Write to DataStore]
     B -->|Flow emits| C[PreferencesRepositoryImpl]
-    C -->|Observe in| D[TimerEngine / NotificationManager / WidgetUpdater]
+    C -->|Observe in| D[VisionTimerService / NotificationHelper / VisionGlanceWidget]
     D -->|Reconfigure| E[Live behavior change]
     E -.->|Boot| F[Auto-start on boot?]
     F -->|Yes| G[Start service, schedule first work]
@@ -216,22 +217,20 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A[TimerEngine state change] --> B[WidgetUpdater.updateAll()]
-    B --> C[GlanceAppWidget.update()]
-    C --> D[Render Small + Large]
-    D --> E[Broadcast AppWidgetManager]
-    E --> F[Home screen refresh]
+    A[Engine state change in VisionTimerService] --> B[Service 5s-throttled widget update]
+    B --> C[VisionGlanceWidget().updateAll()]
+    C --> D[provideGlance samples timerStatus every 5s + re-reads prefs]
+    D --> E[Render Small + Large]
 ```
 
 **Update triggers:**
-- Timer tick (every second during Working/Break/Snoozed) → throttle to 1s
-- State change (Idle↔Working↔Break↔Snoozed) → immediate
-- Settings change affecting durations → immediate
-- Boot / locale / timezone change → full rebuild
+- State/status change in the service → `VisionGlanceWidget().updateAll(context)`, throttled to 5 s (`WIDGET_UPDATE_INTERVAL_MS`); the widget samples `timerStatus` at the same 5 s interval (NOT a 1 s throttle — per-second ticks do not repaint the widget)
+- Prefs are re-read on each `provideGlance` (500 ms timeout, strict-safe fallback), so strict/theme changes appear on the next update
+- No boot/locale/timezone "full rebuild" trigger exists in code; `vision_widget_info.xml` sets `updatePeriodMillis=0` (no periodic system refresh). There is no `WidgetUpdater`/broadcast pipeline (`WidgetUpdater` does not exist in src)
 
 **Button actions:**
-- Widget button tap → `PendingIntent` with action `TOGGLE_TIMER` (mirrors Quick Settings tap)
-- Widget body tap → `PendingIntent` with action `OPEN_MAIN` (mirrors long press)
+- Widget button tap → Glance `WidgetToggleActionCallback.onAction` → `VisionTimerService.toggle(context)` (in strict mode during `RestBreak` the button instead opens the break screen via `actionStartActivity(BreakLauncher.intent)`; in `Snoozed` the toggle resolves to `triggerBreak()`). There is NO `TOGGLE_TIMER` PendingIntent/action anywhere in code
+- Title-row tap (large size only, when the title row is shown) → `MainActivity` via `actionStartActivity`. The widget body itself has NO tap target (body tap is a no-op); there is NO `OPEN_MAIN` PendingIntent/action (zero hits in src) and nothing mirrors a tile long press (the tile has no long-press handling either)
 
 ---
 
@@ -243,7 +242,7 @@ flowchart TD
 | S02 Settings | ✅ Each control | ✅ List items 56dp | ✅ Standard Material | ✅ Category groups | ❌ Not needed |
 | S03 Break | ✅ Countdown, buttons | ✅ Full-screen touch | ✅ Overlay on surface | ✅ Modal trap | ✅ Countdown announcements |
 | S04 Tile | ✅ State + action | ✅ System tile size | ✅ System enforced | ❌ N/A | ❌ N/A |
-| S05 Widget | ✅ Button + status | ✅ Full widget | ✅ Surface/onSurface | ❌ N/A | ❌ N/A |
+| S05 Widget | ✅ Button + status | ✅ Button + title row (large only); body not tappable | ✅ Surface/onSurface | ❌ N/A | ❌ N/A |
 
 ---
 
@@ -269,9 +268,7 @@ flowchart TD
 | Paused → Working | 200ms | easeInOut | Ring resume, FAB swap |
 | Working → Break (overlay enter) | 300ms | easeOutCubic | Scale 0.95→1.0, fade in 0→1 |
 | Break → Working (overlay exit) | 200ms | easeInCubic | Scale 1.0→0.95, fade 1→0 |
-| Snooze sheet enter/exit | 250ms | Material standard | Bottom sheet slide |
 | Tile state toggle | 150ms | easeInOut | Background color cross-fade |
-| Widget progress ring | 1000ms/step | linear | Per-second tick, smooth sweep |
 
 ---
 
