@@ -6,7 +6,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -53,11 +52,9 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
     override val preferencesFlow: Flow<UserPreferences> = dataStore.data
         .catch { exception ->
             if (exception is IOException) {
-                Log.e(TAG, "DataStore read failed; emitting empty preferences", exception)
-                emit(emptyPreferences())
-            } else {
-                throw exception
+                Log.e(TAG, "DataStore read failed", exception)
             }
+            throw exception
         }
         .map { preferences ->
             val workMin = (preferences[PreferencesKeys.WORK_DURATION_MINUTES] ?: 20).coerceIn(PreferenceLimits.WORK_MINUTES)

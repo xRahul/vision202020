@@ -1,16 +1,23 @@
 package `in`.rahulja.vision202020.data
 
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -19,6 +26,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -108,5 +116,24 @@ class PreferencesRepositoryTest {
         val prefs = repository.preferencesFlow.first()
         assertEquals(PreferenceLimits.WORK_MINUTES.first, prefs.workDurationMinutes)
         assertEquals(PreferenceLimits.REST_SECONDS.last, prefs.restDurationSeconds)
+    }
+
+    @Test
+    fun preferenceReadIOExceptionRethrows() = runTest(testDispatcher) {
+        mockkStatic(Log::class)
+        every { Log.e(any(), any(), any()) } returns 0
+        try {
+            val failingDataStore = mockk<DataStore<Preferences>>(relaxed = true)
+            every { failingDataStore.data } returns flow { throw IOException("corrupt") }
+            val failingRepository = PreferencesRepositoryImpl(failingDataStore)
+            try {
+                failingRepository.preferencesFlow.first()
+                fail("expected IOException")
+            } catch (expected: IOException) {
+                assertEquals("corrupt", expected.message)
+            }
+        } finally {
+            unmockkStatic(Log::class)
+        }
     }
 }

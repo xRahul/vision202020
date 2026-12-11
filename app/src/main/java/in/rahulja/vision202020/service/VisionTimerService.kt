@@ -35,6 +35,7 @@ import `in`.rahulja.vision202020.domain.VisionTimerEngine
 import `in`.rahulja.vision202020.domain.sessionKey
 import `in`.rahulja.vision202020.overlay.OverlayManager
 import `in`.rahulja.vision202020.widget.VisionGlanceWidget
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -79,7 +81,7 @@ class VisionTimerService : Service() {
     /** Write-only mutator for the service. */
     private lateinit var timerStateMutator: TimerStateMutator
 
-    private var currentPrefs = UserPreferences()
+    private var currentPrefs = UserPreferences(strictMode = true)
     private var previousStatus: TimerStatus? = null
     private var lastWidgetUpdateMs: Long = 0L
     private var lastTimerNotificationKey: String? = null
@@ -136,12 +138,22 @@ class VisionTimerService : Service() {
         syncInteractiveState()
 
         serviceScope.launch {
-            repo.preferencesFlow.collect { prefs ->
-                val enforcementChanged = prefs.enforcementMode != currentPrefs.enforcementMode
-                currentPrefs = prefs
-                engine.updatePreferences(prefs)
-                if (enforcementChanged) handleStateChange(engine.state.value)
-            }
+            runCatchingCancellable {
+                repo.preferencesFlow
+                    .catch { exception ->
+                        if (exception is IOException) {
+                            Log.w(TAG, "Preferences read failed; keeping last known preferences", exception)
+                        } else {
+                            throw exception
+                        }
+                    }
+                    .collect { prefs ->
+                        val enforcementChanged = prefs.enforcementMode != currentPrefs.enforcementMode
+                        currentPrefs = prefs
+                        engine.updatePreferences(prefs)
+                        if (enforcementChanged) handleStateChange(engine.state.value)
+                    }
+            }.onFailure { Log.w(TAG, "Preferences read failed; keeping last known preferences", it) }
         }
 
         serviceScope.launch {
@@ -443,8 +455,8 @@ class VisionTimerService : Service() {
             val snapshot = runCatchingCancellable { sessionStore.load(currentBootCount()) }.getOrNull()
             if (explicitCommandReceived) return@launch
             beforeRestorePreferences?.invoke()
-            val prefs = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
-                .getOrDefault(currentPrefs)
+            val prefsResult = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
+            val prefs = prefsResult.getOrNull()
             if (explicitCommandReceived) return@launch
             if (snapshot == null || !snapshot.isResumable) {
                 // A toggle waiting on this restore will start a fresh session; keep the service alive for it.
@@ -458,8 +470,10 @@ class VisionTimerService : Service() {
                 return@launch
             }
             engine.restore(snapshot)
-            currentPrefs = prefs
-            engine.updatePreferences(currentPrefs)
+            if (prefs != null) {
+                currentPrefs = prefs
+                engine.updatePreferences(prefs)
+            }
             syncInteractiveState()
             if (!startForegroundServiceWithNotification()) return@launch
             startTickerIfRunning()

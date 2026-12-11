@@ -3,6 +3,7 @@ package `in`.rahulja.vision202020.ui.breakui
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -20,6 +21,8 @@ import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.domain.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
+import java.io.IOException
+import kotlinx.coroutines.flow.catch
 
 class BreakActivity : ComponentActivity() {
 
@@ -35,13 +38,21 @@ class BreakActivity : ComponentActivity() {
         }
 
         val repository = PreferencesRepositoryImpl(applicationContext.dataStore)
+        // Hoisted out of composition (lint): catch without emit, so null stays unloaded on failure.
+        val safePreferencesFlow = repository.preferencesFlow.catch { exception ->
+            if (exception is IOException) {
+                Log.w(TAG, "Preferences read failed; keeping strict defaults", exception)
+            } else {
+                throw exception
+            }
+        }
 
         setContent {
             val status by VisionTimerService.timerStatus.collectAsStateWithLifecycle()
             // Null until DataStore emits: the defaults (strict off) must never authorize a skip.
-            val loadedPreferences by repository.preferencesFlow
+            val loadedPreferences by safePreferencesFlow
                 .collectAsStateWithLifecycle<UserPreferences?>(initialValue = null)
-            val preferences = loadedPreferences ?: UserPreferences()
+            val preferences = loadedPreferences ?: UserPreferences(strictMode = true)
             // Only finish after a break was actually observed: a cold process starts at
             // Idle and must not close the screen before the service restores its state.
             var sawBreak by remember { mutableStateOf(status is TimerStatus.RestBreak) }
@@ -80,6 +91,10 @@ class BreakActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "BreakActivity"
     }
 
     private fun configureLockScreenDisplay() {

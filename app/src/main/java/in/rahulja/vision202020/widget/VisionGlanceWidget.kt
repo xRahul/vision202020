@@ -2,6 +2,7 @@ package `in`.rahulja.vision202020.widget
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
@@ -43,6 +44,8 @@ import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
 import `in`.rahulja.vision202020.ui.main.MainActivity
 import `in`.rahulja.vision202020.ui.text.TimerStatusText
 import `in`.rahulja.vision202020.ui.theme.VisionGlanceColorProviders
+import java.io.IOException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -55,12 +58,21 @@ class VisionGlanceWidget : GlanceAppWidget() {
         // Read the real strict flag up front so the first composition never assumes non-strict.
         // Use first() with timeout to avoid blocking provideGlance indefinitely (ANR risk on slow DataStore).
         val initialPrefs = runCatchingCancellable<UserPreferences> {
-            withTimeoutOrNull(500L) { prefsFlow.first() } ?: UserPreferences()
-        }.getOrDefault(UserPreferences())
+            withTimeoutOrNull(500L) { prefsFlow.first() } ?: UserPreferences(strictMode = true)
+        }.getOrDefault(UserPreferences(strictMode = true))
+        // Composition needs a value: on read failure emit safe strict prefs (never non-strict defaults).
+        val safePrefsFlow = prefsFlow.catch { exception ->
+            if (exception is IOException) {
+                Log.w(TAG, "Preferences read failed; using strict defaults", exception)
+                emit(UserPreferences(strictMode = true))
+            } else {
+                throw exception
+            }
+        }
 
         provideContent {
             val status by VisionTimerService.timerStatus.collectAsState()
-            val prefs by prefsFlow.collectAsState(initial = initialPrefs)
+            val prefs by safePrefsFlow.collectAsState(initial = initialPrefs)
             val strictMode = prefs.strictMode
             // Strict mode: a tap during a break must not skip, so it opens the break screen instead.
             val buttonAction = if (strictMode && status is TimerStatus.RestBreak) {
@@ -111,6 +123,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
     }
 
     private companion object {
+        const val TAG = "VisionGlanceWidget"
         val SMALL = DpSize(110.dp, 70.dp)
         val LARGE = DpSize(180.dp, 110.dp)
     }
