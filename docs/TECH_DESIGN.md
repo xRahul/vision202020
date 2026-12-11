@@ -169,7 +169,7 @@ Clamped at read **and** write via `PreferenceLimits`.
 
 ### 4.2 Boot Count (`BootCount.kt`)
 
-- `BootReceiver` on `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` increments a counter in `SharedPreferences` (`boot_count`).
+- `BootCount.kt` (`currentBootCount()`) reads `Settings.Global.BOOT_COUNT`, returning `-1` on failure/unavailable; no counter is stored in `SharedPreferences`. On `BOOT_COMPLETED`, `BootReceiver` clears the saved session on the shared write lane before reading preferences.
 - `SessionStore.load()` compares snapshot `bootCount` with current. Mismatch → discard.
 - Unknown boot (`-1`): clock-restart heuristic — deadline > `now + 1h` or `screenOffAtMs > now` → discard.
 

@@ -327,9 +327,9 @@ fun SettingsScreen(
                     } else {
                         @Suppress("DEPRECATION")
                         context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                    } ?: "1.1.8"
+                    } ?: context.getString(R.string.about_version_unknown)
                 } catch (e: Exception) {
-                    "1.1.8"
+                    context.getString(R.string.about_version_unknown)
                 }
             }
             val uriHandler = LocalUriHandler.current

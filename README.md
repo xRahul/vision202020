@@ -98,7 +98,7 @@ The saved timer session lives in its own DataStore file and is excluded from clo
 | `SYSTEM_ALERT_WINDOW` | Draws the 20-second eye-rest overlay above other apps. |
 | `POST_NOTIFICATIONS` | Shows the timer notification and break prompts on Android 13+. |
 | `USE_FULL_SCREEN_INTENT` | Delivers the lock-screen break alert like an alarm. |
-| `RECEIVE_BOOT_COMPLETED` | Restarts the timer service after a device reboot only if "Start automatically after reboot" is on. The previous session is not restored. Also receives `MY_PACKAGE_REPLACED`, which restores a same-boot session after an app update. |
+| `RECEIVE_BOOT_COMPLETED` | Restarts the timer service after a device reboot only if "Start automatically after reboot" is on. The previous session is not restored. Package replaced (app update): starts fresh only if 'Start automatically after reboot' is on; the previous session is NOT restored. |
 | `VIBRATE` | Optional vibration reminder. |
 | `WAKE_LOCK` | Added by Glance's WorkManager dependency so home-screen widget updates can finish. The app does not acquire wake locks directly. |
 | `in.rahulja.vision202020.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | App-internal permission for non-exported dynamic receivers. |
