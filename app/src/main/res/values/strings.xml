@@ -141,5 +141,6 @@
     <string name="widget_rest_now">Rest Now</string>
     <string name="widget_resume">Resume</string>
     <string name="widget_open_break">Open</string>
+    <string name="widget_toggle_unavailable">Timer couldn\'t start. Open the app to begin.</string>
     <string name="preferences_error_message">Couldn\'t save preferences. Your previous settings are still active.</string>
 </resources>

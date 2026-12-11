@@ -2,7 +2,10 @@ package `in`.rahulja.vision202020.widget
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
@@ -131,6 +134,12 @@ class VisionGlanceWidget : GlanceAppWidget() {
 
 class WidgetToggleActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        VisionTimerService.toggle(context)
+        if (!VisionTimerService.toggle(context)) notifyToggleDenied(context)
+    }
+}
+
+internal fun notifyToggleDenied(context: Context) {
+    Handler(Looper.getMainLooper()).post {
+        Toast.makeText(context, R.string.widget_toggle_unavailable, Toast.LENGTH_LONG).show()
     }
 }
