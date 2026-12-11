@@ -20,6 +20,12 @@ object SessionSnapshotCodec {
 
     const val VERSION = "2"
 
+    // Producer maxima from PreferenceLimits coercion (work 30min, rest 60s, snooze 10min):
+    // no legit engine state can exceed these totals.
+    private const val WORKING_MAX_TOTAL_SECONDS = 1800
+    private const val REST_MAX_TOTAL_SECONDS = 60
+    private const val SNOOZED_MAX_TOTAL_SECONDS = 600
+
     fun encode(snapshot: SessionSnapshot): String {
         val active = if (snapshot.isSessionActive) "1" else "0"
         val body = when (val status = snapshot.status) {
@@ -78,9 +84,15 @@ object SessionSnapshotCodec {
                     val total = fields[3].toInt()
                     val deadline = fields[5].toLong()
                     val remainingAtPause = fields[6].toLong()
-                    // Engine invariants: counts never exceed the total and totals are positive.
-                    if (remaining < 0 || elapsed < 0 || total <= 0 || deadline < 0L || remainingAtPause < 0L) return null
+                    // Engine invariants: counts never exceed the total, totals are positive and
+                    // within the producer maximum, and a paused remainder can be at most the total.
+                    if (remaining < 0 || elapsed < 0 || total !in 1..WORKING_MAX_TOTAL_SECONDS || deadline < 0L ||
+                        remainingAtPause < 0L
+                    ) {
+                        return null
+                    }
                     if (remaining > total || elapsed > total) return null
+                    if (remainingAtPause > total * 1000L) return null
                     TimerStatus.Working(
                         remainingSeconds = remaining,
                         elapsedSeconds = elapsed,
@@ -96,7 +108,8 @@ object SessionSnapshotCodec {
                     val remaining = fields[1].toInt()
                     val total = fields[2].toInt()
                     val started = fields[3].toLong()
-                    if (remaining < 0 || total <= 0 || started < 0L) return null
+                    if (remaining < 0 || total !in 1..REST_MAX_TOTAL_SECONDS || started < 0L) return null
+                    if (remaining > total) return null
                     TimerStatus.RestBreak(
                         remainingSeconds = remaining,
                         totalSeconds = total,
@@ -109,7 +122,8 @@ object SessionSnapshotCodec {
                     val remaining = fields[1].toInt()
                     val total = fields[2].toInt()
                     val deadline = fields[3].toLong()
-                    if (remaining < 0 || total <= 0 || deadline < 0L) return null
+                    if (remaining < 0 || total !in 1..SNOOZED_MAX_TOTAL_SECONDS || deadline < 0L) return null
+                    if (remaining > total) return null
                     TimerStatus.Snoozed(
                         remainingSeconds = remaining,
                         totalSeconds = total,

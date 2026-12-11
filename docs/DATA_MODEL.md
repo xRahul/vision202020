@@ -228,12 +228,12 @@ fun TimerStateMachine.transition(
 1. **Non-negative time**: `remainingSeconds >= 0`, `elapsedSeconds >= 0`, `totalSeconds > 0`
 2. **Progress bound**: `elapsedSeconds + remainingSeconds == totalSeconds` (when not paused)
 3. **Pause consistency**: If `pauseReason != NONE`, then `remainingAtPauseMs > 0` and `deadlineTimestampMs` is stale
-4. **Deadline monotonicity**: All timestamps are `SystemClock.elapsedRealtime()` ms (never wall-clock); `deadlineTimestampMs >= elapsedRealtime()` while running (`pauseReason == NONE`)
-5. **Break timestamp validity**: `RestBreak.breakStartedTimestampMs <= elapsedRealtime()` (checked on load with 60 s grace)
+4. **Deadline monotonicity**: All timestamps are `SystemClock.elapsedRealtime()` ms (never wall-clock); `deadlineTimestampMs >= elapsedRealtime()` while running (`pauseReason == NONE`). On load, a running (`NONE`) deadline more than `totalSeconds` ahead of `now` rejects the snapshot (exact bound, no grace); a paused deadline is stale/ignored and unchecked
+5. **Break timestamp validity**: `RestBreak.breakStartedTimestampMs <= elapsedRealtime()` (load rejects a start in the future, exact bound, no grace)
 
 ### SessionSnapshot Invariants
 
-1. `bootCount` equals `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); a mismatch on load discards the snapshot
+1. `bootCount` equals `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); a mismatch on load discards the snapshot, and a current boot count of `-1` (unavailable) never restores any snapshot
 2. `isSessionActive == true` iff `status != Idle`
 3. `screenOffAtMs` is `0` when the screen is on, otherwise the `elapsedRealtime` at screen-off; a future value on load discards the snapshot
 

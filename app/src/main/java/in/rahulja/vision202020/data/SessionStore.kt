@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import `in`.rahulja.vision202020.domain.PauseReason
 import `in`.rahulja.vision202020.domain.SessionSnapshot
 import `in`.rahulja.vision202020.domain.SessionSnapshotCodec
 import `in`.rahulja.vision202020.domain.TimerStatus
@@ -22,29 +23,35 @@ val Context.sessionDataStore: DataStore<Preferences> by preferencesDataStore(nam
 class SessionStore(private val dataStore: DataStore<Preferences>) {
 
     /**
-     * Returns the saved session only if its bootCount equals currentBootCount. Both -1 (boot count
-     * unavailable) is trusted ONLY for a plausible snapshot: codec validation plus the
-     * future-anchor checks below must pass first, so a cross-boot resurrection still requires the
-     * BOOT_COMPLETED clear to have failed (logged by BootReceiver, no retry) AND a deadline that
-     * is plausible in this boot. A future screenOffAtMs always rejects (clock restart/corrupt).
+     * Returns the saved session only if its bootCount equals currentBootCount. A current boot
+     * count of -1 means boot identity is unavailable, so NOTHING is ever restored (fail-safe;
+     * the BOOT_COMPLETED clear plus a real bootCount is the normal path) — a saved -1 also
+     * mismatches any real current count. A future screenOffAtMs always rejects.
      */
     suspend fun load(currentBootCount: Int, nowElapsedMs: Long = SystemClock.elapsedRealtime()): SessionSnapshot? {
+        if (currentBootCount == -1) return null
         val raw = dataStore.data.first()[Keys.SESSION]
         val snapshot = SessionSnapshotCodec.decode(raw) ?: return null
         if (snapshot.bootCount != currentBootCount) return null
         // A screen-off time in the future is always impossible — clock restarted or data corrupt.
         if (snapshot.screenOffAtMs > nowElapsedMs) return null
-        // Future anchors are impossible from a live process: a deadline can be at most one total
-        // ahead of now (plus grace for the tick that saved it), a break can start at most grace ago.
+        // Exact future anchors (no grace): a live process sets a running deadline at most one
+        // total ahead of the save time, and a break never starts in the future. A PAUSED
+        // Working deadline is stale/ignored downstream (resume uses remainingAtPauseMs), so
+        // the deadline bound applies only when pauseReason == NONE.
         when (val status = snapshot.status) {
             is TimerStatus.Working ->
-                if (status.deadlineTimestampMs > nowElapsedMs + status.totalSeconds * 1000L + FUTURE_ANCHOR_GRACE_MS) return null
+                if (status.pauseReason == PauseReason.NONE &&
+                    status.deadlineTimestampMs > nowElapsedMs + status.totalSeconds * 1000L
+                ) {
+                    return null
+                }
 
             is TimerStatus.Snoozed ->
-                if (status.deadlineTimestampMs > nowElapsedMs + status.totalSeconds * 1000L + FUTURE_ANCHOR_GRACE_MS) return null
+                if (status.deadlineTimestampMs > nowElapsedMs + status.totalSeconds * 1000L) return null
 
             is TimerStatus.RestBreak ->
-                if (status.breakStartedTimestampMs > nowElapsedMs + FUTURE_ANCHOR_GRACE_MS) return null
+                if (status.breakStartedTimestampMs > nowElapsedMs) return null
 
             is TimerStatus.Idle -> Unit
         }
@@ -68,10 +75,6 @@ class SessionStore(private val dataStore: DataStore<Preferences>) {
         prefsStore.edit { preferences ->
             preferences.remove(Keys.SESSION)
         }
-    }
-
-    private companion object {
-        const val FUTURE_ANCHOR_GRACE_MS = 60_000L
     }
 
     private object Keys {

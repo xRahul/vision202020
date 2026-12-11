@@ -30,7 +30,7 @@ UI (Compose) → ViewModels → StateHolder (StateFlow) ← Service (foreground)
 
 - **Deadline-based timing**: Every running state stores an absolute `elapsedRealtime()` deadline. Missed ticks (Doze, jank, process death) cannot stretch a session.
 - **Monotonic clock only**: `SystemClock.elapsedRealtime()` everywhere. Wall-clock changes (NTP, manual, TZ) never move a deadline.
-- **Per-boot session persistence**: `SessionStore` saves snapshots keyed by `BootCount`. On load it discards snapshots on boot-count mismatch, on a future `screenOffAtMs`, or on implausible future anchors (Working/Snoozed deadline more than one `totalSeconds` ahead of now + 60 s grace; `RestBreak` start more than 60 s in the future) (`data/SessionStore.kt:31-51`).
+- **Per-boot session persistence**: `SessionStore` saves snapshots keyed by `BootCount`. On load it discards snapshots on boot-count mismatch (a current boot count of `-1` never restores anything), on a future `screenOffAtMs`, or on implausible future anchors (exact bounds, no grace: running (`pauseReason == NONE`) Working/Snoozed deadline more than one `totalSeconds` ahead of now; `RestBreak` start in the future) (`data/SessionStore.kt`).
 - **Single source of truth for sound/vibration**: `SoundAlertHelper` drives sound/vibration directly (`ToneGenerator(STREAM_ALARM)` + `Vibrator`, gated by the prefs passed to `playBreakStarted`/`playBreakEnded`); notification channels stay silent (break channel: `setSound(null, null)` + `enableVibration(false)`), and the break notification builder only calls `setSilent(!soundEnabled)`.
 - **Strict mode enforcement**: In strict mode, break skip requires a 2 s hold on the break screen (overlay or `BreakActivity`); in non-strict mode the skip button is a plain tap. Notification actions never skip in strict mode.
 
@@ -170,8 +170,8 @@ Clamped at read **and** write via `PreferenceLimits`.
 ### 4.2 Boot Count (`BootCount.kt`)
 
 - `BootCount.kt` (`currentBootCount()`) reads `Settings.Global.BOOT_COUNT`, returning `-1` on failure/unavailable; no counter is stored in `SharedPreferences`. On `BOOT_COMPLETED`, `BootReceiver` clears the saved session on the shared write lane before reading preferences.
-- `SessionStore.load()` compares snapshot `bootCount` with current. Mismatch → discard.
-- Load also discards on a future `screenOffAtMs` and on implausible future anchors (deadline/start more than the relevant total + 60 s grace ahead of `now`) — there is no `now + 1h` unknown-boot rule (`data/SessionStore.kt:31-51`).
+- `SessionStore.load()` compares snapshot `bootCount` with current. Mismatch → discard; a current boot count of `-1` (unavailable) discards always — nothing is restored without boot identity.
+- Load also discards on a future `screenOffAtMs` and on implausible future anchors (exact bounds, no grace: a running (`pauseReason == NONE`) Working or Snoozed deadline more than `totalSeconds` ahead of `now`, or a `RestBreak` start in the future; a paused Working deadline is stale/ignored and unchecked).
 
 ### 4.3 Start-on-Boot
 

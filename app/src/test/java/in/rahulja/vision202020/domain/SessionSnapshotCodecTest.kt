@@ -125,6 +125,50 @@ class SessionSnapshotCodecTest {
     }
 
     @Test
+    fun `remainingAtPauseMs above total decodes to null`() {
+        // Critic-crafted: resume would anchor a ~11.6-day deadline against a 600s total.
+        assertNull(SessionSnapshotCodec.decode("2|1|5|0|W:540:60:600:MANUAL:900000:999999999"))
+        assertNull(SessionSnapshotCodec.decode("2|1|5|0|W:540:60:600:SCREEN_OFF:900000:600001"))
+    }
+
+    @Test
+    fun `totals above producer maxima decode to null`() {
+        // Producer maxima from PreferenceLimits (work 30min, rest 60s, snooze 10min).
+        assertNull(SessionSnapshotCodec.decode("2|1|5|0|W:10:0:2147483647:NONE:0:0"))
+        assertNull(SessionSnapshotCodec.decode("2|1|5|0|W:10:0:1801:NONE:0:0"))
+        assertNull(SessionSnapshotCodec.decode("2|1|5|0|R:10:61:0"))
+        assertNull(SessionSnapshotCodec.decode("2|1|5|0|S:10:601:0"))
+    }
+
+    @Test
+    fun `rest and snoozed remaining above total decode to null`() {
+        assertNull(SessionSnapshotCodec.decode("2|1|5|0|R:999:20:1000"))
+        assertNull(SessionSnapshotCodec.decode("2|1|5|0|S:999:10:1060000"))
+    }
+
+    @Test
+    fun `producer-maximum snapshots round-trip`() {
+        val working = SessionSnapshot(
+            TimerStatus.Working(
+                remainingSeconds = 1800,
+                elapsedSeconds = 0,
+                totalSeconds = 1800,
+                pauseReason = PauseReason.SCREEN_OFF,
+                deadlineTimestampMs = 1_800_000L,
+                remainingAtPauseMs = 1_800_000L
+            ),
+            true,
+            5,
+            0L
+        )
+        val rest = SessionSnapshot(TimerStatus.RestBreak(60, 60, 1000L), true, 5, 0L)
+        val snoozed = SessionSnapshot(TimerStatus.Snoozed(600, 600, 601_000L), true, 5, 0L)
+        for (snapshot in listOf(working, rest, snoozed)) {
+            assertEquals(snapshot, SessionSnapshotCodec.decode(SessionSnapshotCodec.encode(snapshot)))
+        }
+    }
+
+    @Test
     fun v1IsDiscarded() {
         assertNull(SessionSnapshotCodec.decode("1|1|W:500:700:1200:MANUAL:0:500000"))
         assertNull(SessionSnapshotCodec.decode("1|0|I"))
