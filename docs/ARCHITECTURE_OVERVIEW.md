@@ -6,7 +6,7 @@ Vision 20-20-20 is an Android foreground-service–driven timer that enforces th
 
 Key architectural decisions:
 - **Deadline-based state machine** (`VisionTimerEngine`) — no tick accumulation drift; remaining time always derived from `SystemClock.elapsedRealtime()`.
-- **Singleton `StateFlow` bridge** (`VisionTimerStateHolder`) — single source of truth for UI, Service, Tile, and Widget observers.
+- **`StateFlow` bridge** (`TimerStateStore` / `TimerStateStoreImpl`, exposed via the `VisionTimerService` companion) — single source of truth for UI, Service, Tile, and Widget observers.
 - **Foreground service as lifecycle anchor** (`VisionTimerService`) — owns notifications, overlay, screen receiver, widget updates, and session persistence.
 - **DataStore for both user prefs and per-boot session snapshot** — separate files prevent cross-contamination.
 - **Overlay with own `LifecycleOwner`** — ComposeView in SYSTEM_ALERT_WINDOW survives activity destruction.
@@ -34,7 +34,7 @@ Key architectural decisions:
 │  │         └────────────────┼────────────────┼────────────────────┘         ││
 │  │                          ▼                ▼                              ││
 │  │                   ┌─────────────────────────────────────┐                ││
-│  │                   │      VisionTimerStateHolder          │                ││
+│  │                   │        TimerStateStore               │                ││
 │  │                   │        (singleton StateFlow)         │                ││
 │  │                   └─────────────────┬───────────────────┘                ││
 │  │                                     │                                    ││
@@ -168,16 +168,18 @@ fun startNew(prefs: UserPreferences, nowMs: Long): TimerStatus.Working
 
 ---
 
-### VisionTimerStateHolder (Bridge)
+### TimerStateStore (Bridge)
 
 ```kotlin
-object VisionTimerStateHolder {
+interface TimerStateStore {
     val state: StateFlow<TimerStatus>   // read-only for observers
-    fun setState(status: TimerStatus)   // single mutation point
+}
+interface TimerStateMutator {
+    fun updateStatus(status: TimerStatus)   // single-writer mutation point (service only)
 }
 ```
 
-**Contract**: All writers (Service, Engine via Service) call `setState`. All readers (UI, Tile, Widget, Service) collect `state`. No direct coupling.
+**Contract**: The service (via its `TimerStateStoreImpl` / companion `timerStatus`) calls `updateStatus`. All readers (UI, Tile, Widget, Service) collect `state`. No direct coupling. (There is no `VisionTimerStateHolder` class.)
 
 ---
 
@@ -312,14 +314,14 @@ Both observe `VisionTimerService.timerStatus` (StateFlow) and `PreferencesReposi
 |--------|------------------------|--------------------------|
 | **Foreground service type** | `foregroundServiceType="timer"` (API 34+) + `FOREGROUND_SERVICE_IMMEDIATE` | — |
 | **Overlay permission** | `SYSTEM_ALERT_WINDOW` (user-granted, Settings intent) | Could fall back to full-screen Activity |
-| **Boot completion** | `RECEIVE_BOOT_COMPLETED` → `BootReceiver` → `ACTION_RESTORE` | `startOnBoot` pref gates actual start |
+| **Boot completion** | `RECEIVE_BOOT_COMPLETED` → `BootReceiver` clears snapshot, then `ACTION_START` (fresh) | `startOnBoot` pref gates actual start; `ACTION_RESTORE` is a no-op on a live service |
 | **Timer precision** | `SystemClock.elapsedRealtime()` (monotonic) | — |
 | **State representation** | `TimerStatus` sealed interface (4 states) | Could add `Paused` sub-state |
-| **DataStore keys** | `vision_prefs`, `vision_session` | Could merge (but cross-contamination risk) |
+| **DataStore keys** | `vision_preferences`, `vision_session` | Could merge (but cross-contamination risk) |
 | **Widget update throttle** | 5 seconds (battery) | Configurable |
 | **Strict mode** | EnforcementMode.BLOCKER_OVERLAY + strictMode = hold-to-skip | Could add biometric/device-admin |
 | **Theme modes** | LIGHT, DARK, OLED_BLACK | Extensible enum |
-| **Sound/Vibration** | MediaPlayer + Vibrator (system) | Could use custom audio assets |
+| **Sound/Vibration** | ToneGenerator (`STREAM_ALARM`) + Vibrator via `SoundAlertHelper` (system) | Could use custom audio assets |
 
 ---
 

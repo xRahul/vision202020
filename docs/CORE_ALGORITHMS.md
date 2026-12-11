@@ -78,8 +78,8 @@ data class PersistedTimerState(
 | Failure | Impact | Mitigation |
 |---------|--------|------------|
 | `elapsedRealtime()` wraps (≈24.8 days) | `deadlineMs - now` incorrect | Device uptime rarely exceeds wrap; not handled |
-| Persisted `deadlineMs` corrupted | Timer fires at wrong time | Validation on load: discard if `deadlineMs < now - 24h` or `> now + 48h` |
-| Ticker not scheduled (AlarmManager revoked) | Timer stops | Foreground service + `setExactAndAllowWhileIdle`; watchdog restarts ticker |
+| Persisted snapshot corrupted/implausible | Timer fires at wrong time | Validation on load (`SessionStore.load()`): discard on boot-count mismatch, future `screenOffAtMs`, or future anchors beyond the relevant total + 60 s grace — there is no ±24h/48h deadline window |
+| Ticker not scheduled | Timer stops | Foreground-service coroutine ticker (`delay(1000)`); the app schedules no AlarmManager alarms |
 
 ---
 
@@ -213,19 +213,20 @@ enum class PauseReason { SCREEN_OFF, MANUAL }
 
 ### Algorithm Overview
 
-On app start (including after process death), `SessionStore.load()` validates the persisted session against the current boot. Android provides `Build.TIME` (boot timestamp) and a boot count via `SystemProperties.getInt("sys.boot_count", -1)`. The algorithm discards stale sessions that cannot be trusted due to clock restart or boot mismatch.
+On app start (including after process death), `SessionStore.load()` validates the persisted session against the current boot. The boot count comes from `Settings.Global.BOOT_COUNT` (`data/BootCount.kt`, `-1` if unavailable). The algorithm discards stale sessions that cannot be trusted due to clock restart or boot mismatch.
 
-Rules:
-1. **Boot count mismatch** → discard session (different boot).
-2. **Legacy/unknown boot count (-1)** AND (`deadlineMs > now + 1h` OR `screenOffAtMs > now`) → discard (clock restarted, times are in future).
-3. Otherwise → restore session.
+Rules (`data/SessionStore.kt:31-51`):
+1. **Boot count mismatch** (`snapshot.bootCount != currentBootCount`, including when one side is `-1` and the other is not) → discard session (different boot).
+2. **`screenOffAtMs > now`** (elapsedRealtime) → discard (clock restarted / corrupt).
+3. **Implausible future anchors** → discard: Working/Snoozed `deadlineTimestampMs > now + totalSeconds * 1000 + 60_000` grace, or `RestBreak.breakStartedTimestampMs > now + 60_000` grace. There is no `now + 1h` unknown-boot rule.
+4. Otherwise → restore session.
 
 ### Pseudocode
 
 ```kotlin
 data class BootInfo(
-    val bootCount: Int,        // SystemProperties.getInt("sys.boot_count", -1)
-    val bootTimeMs: Long       // Build.TIME (millis since epoch at boot)
+    val bootCount: Int,        // Settings.Global.BOOT_COUNT via BootCount.kt (-1 if unavailable)
+    val bootTimeMs: Long       // unused by SessionStore.load(); kept for context only
 )
 
 data class SessionSnapshot(
@@ -243,27 +244,19 @@ fun loadSession(): TimerState? {
     val nowElapsed = SystemClock.elapsedRealtime()
     val nowWall = System.currentTimeMillis()
 
-    // Rule 1: Boot count mismatch (definite different boot)
-    if (currentBoot.bootCount != -1 && snapshot.savedBootCount != -1 &&
-        currentBoot.bootCount != snapshot.savedBootCount) {
-        SessionStore.clear()
+    // Rule 1: Boot count mismatch (definite different boot; equality incl. both -1)
+    if (snapshot.savedBootCount != currentBoot.bootCount) {
         return null
     }
 
-    // Rule 2: Legacy/unknown boot count + future timestamps = clock restart
-    val unknownBoot = currentBoot.bootCount == -1 || snapshot.savedBootCount == -1
-    val deadlineInFuture = snapshot.timerState.deadlineMs > nowElapsed + 3_600_000 // 1 hour
-    val screenOffInFuture = snapshot.timerState.screenOffAtMs != null &&
-                           snapshot.timerState.screenOffAtMs!! > nowElapsed
-
-    if (unknownBoot && (deadlineInFuture || screenOffInFuture)) {
-        SessionStore.clear()
+    // Rule 2: Future screen-off time = clock restarted / corrupt
+    if (snapshot.screenOffAtMs > nowElapsed) {
         return null
     }
 
-    // Rule 3: Sanity check — deadline not absurdly far in past
-    if (snapshot.timerState.deadlineMs < nowElapsed - 86_400_000) { // 24 hours
-        SessionStore.clear()
+    // Rule 3: Implausible future anchors > relevant total + 60 s grace
+    // (Working/Snoozed deadline, RestBreak start) — no now+1h rule, no past-deadline window
+    if (futureAnchorImplausible(snapshot.timerState, nowElapsed)) {
         return null
     }
 
@@ -273,12 +266,11 @@ fun loadSession(): TimerState? {
 
 fun getCurrentBootInfo(): BootInfo {
     val bootCount = try {
-        SystemProperties.getInt("sys.boot_count", -1)
-    } catch (e: Exception) {
-        -1
+        Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+    } catch (e: SecurityException) {
+        -1 // ROM restricts BOOT_COUNT; treated as unavailable (BootCount.kt)
     }
-    val bootTimeMs = Build.TIME // Wall-clock time at boot
-    return BootInfo(bootCount, bootTimeMs)
+    return BootInfo(bootCount, bootTimeMs = 0L)
 }
 
 fun restoreTimerState(persisted: PersistedTimerState, nowElapsed: Long): TimerState {
@@ -336,9 +328,8 @@ fun saveSession(state: TimerState) {
 
 | Failure | Impact | Mitigation |
 |---------|--------|------------|
-| `sys.boot_count` not available (custom ROM) | Always -1 → relies on timestamp heuristic | Heuristic covers clock restart; false positive discards are safe (fresh start) |
-| `Build.TIME` wrong (factory reset without boot count increment) | May not detect different boot | Low probability; boot count is primary signal |
-| Persisted `deadlineMs` corrupted to huge value | 24-hour past check catches; 1-hour future check catches | Both bounds validated |
+| `Settings.Global.BOOT_COUNT` not available (custom ROM) | Always -1 → relies on future-anchor checks | Boot-count equality (both -1) plus `screenOffAtMs`/future-anchor plausibility; false-positive discards are safe (fresh start) |
+| Persisted snapshot corrupted to implausible future anchors | Timer could fire at wrong time | Discarded on load if a Working/Snoozed deadline is more than one total + 60 s grace ahead of now, or a RestBreak start is more than 60 s in the future |
 
 ---
 
@@ -618,11 +609,11 @@ fun onSnoozeManualPause(currentState: Snoozed): TimerState {
 
 ## Cross-Algorithm Invariants
 
-1. **Single source of time**: `SystemClock.elapsedRealtime()` used everywhere. `System.currentTimeMillis()` used only for `SessionStore.savedAtMs` (wall-clock metadata).
+1. **Single source of time**: `SystemClock.elapsedRealtime()` used everywhere for timer deadlines/anchors (wall-clock changes cannot move a deadline).
 2. **Persisted state minimal**: Only `deadlineMs`, `startedAtMs`, `workAccumulatorMs`, `pauseReason`, `screenOffAtMs`, `stateType` persisted. All derived values (remaining, elapsed) computed on load.
 3. **Ticker is stateless**: `onTick(state) → newState` pure function. Enables testing and deterministic replay.
 4. **No background-thread mutation**: All state transitions happen on main thread via ticker callback or broadcast receivers. `SessionStore` writes are synchronous (DataStore preferences) or coroutine-scoped.
-5. **Foreground service lifecycle**: Ticker scheduled via `AlarmManager.setExactAndAllowWhileIdle` from foreground service. Service restart re-registers ticker from restored `deadlineMs`.
+5. **Foreground service lifecycle**: Ticker is a foreground-service coroutine (`delay(1000)` calling `tickSecond()`); the app schedules no AlarmManager alarms. Service restart re-registers ticker from restored `deadlineMs`.
 
 ---
 

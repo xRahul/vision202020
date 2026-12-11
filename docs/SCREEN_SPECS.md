@@ -21,7 +21,7 @@
 | **Idle** | • Large circular progress (0%)<br>• Center: "20:00"<br>• Start button (green, FAB)<br>• Gear icon (top-right) | Title: "Vision 20-20-20"<br>Subtitle: "Ready to protect your eyes"<br>Button: "Start" | Start session → transitions to **Working** | Settings (gear) → opens S02 | Progress: "Work timer, not started"<br>Button: "Start 20 minute work session"<br>Settings: "Open settings" |
 | **Working** | • Circular progress (counting down)<br>• Center: MM:SS remaining<br>• Pause button (amber, FAB)<br>• Gear icon (disabled) | Title: "Working"<br>Subtitle: "Next break in {time}"<br>Button: "Pause" | Pause → transitions to **Working (paused)** | None (gear disabled during active session) | Progress: "Work timer, {time} remaining"<br>Button: "Pause work session" |
 | **Working (paused)** | • Circular progress (paused, amber ring)<br>• Center: MM:SS remaining<br>• Resume button (green, FAB)<br>• Stop button (ghost, below FAB)<br>• Gear icon (disabled) | Title: "Paused"<br>Subtitle: "Work session paused"<br>Primary: "Resume"<br>Secondary: "Stop" | Resume → transitions to **Working** | Stop → transitions to **Idle** | Progress: "Work timer paused, {time} remaining"<br>Primary: "Resume work session"<br>Secondary: "Stop and reset session" |
-| **Break** | • Circular progress (break countdown)<br>• Center: MM:SS remaining<br>• "Look away" illustration<br>• Skip button (ghost)<br>• Snooze button (outlined) | Title: "Break Time"<br>Subtitle: "Look 20 feet away for 20 seconds"<br>Skip: "Skip"<br>Snooze: "Snooze 1m" | Auto-complete → returns to **Working** | Skip → returns to **Working**<br>Snooze → transitions to **Snoozed** | Progress: "Break timer, {time} remaining"<br>Skip: "Skip this break"<br>Snooze: "Delay break by 1 minute" |
+| **Break** | • Circular progress (break countdown)<br>• Center: MM:SS remaining<br>• "Look away" illustration<br>• Skip button (ghost)<br>• Snooze button (outlined) | Title: "Break Time"<br>Subtitle: "Look 20 feet away for 20 seconds"<br>Skip: "Skip"<br>Snooze: "Snooze 1m" | Auto-complete → returns to **Working** | Skip → returns to **Working**<br>Snooze → transitions to **Snoozed** | Progress: "Break timer, {time} remaining"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
 | **Snoozed** | • Circular progress (snooze countdown)<br>• Center: MM:SS remaining<br>• "Zzz" illustration<br>• Dismiss button (ghost) | Title: "Break Snoozed"<br>Subtitle: "Break in {time}"<br>Button: "Dismiss" | Auto-expiry → transitions to **Break** | Dismiss → transitions to **Break** immediately | Progress: "Snooze timer, {time} until break"<br>Button: "Start break now" |
 
 ---
@@ -30,23 +30,16 @@
 
 | Category | Setting | Control Type | Range / Options | Default | Persistence Key | Accessibility |
 |----------|---------|--------------|-----------------|---------|-----------------|---------------|
-| **Timer** | Work duration | Number picker (step 1 min) | 5–120 min | 20 min | `work_duration_min` | "Work duration, 20 minutes, adjustable 5 to 120 minutes" |
-| | Auto-start next cycle | Toggle | On / Off | On | `auto_start_cycle` | "Automatically start next work cycle after break, on" |
-| **Break** | Break duration | Number picker (step 5 sec) | 10–300 sec | 20 sec | `break_duration_sec` | "Break duration, 20 seconds, adjustable 10 to 300 seconds" |
-| | Long break duration | Number picker (step 1 min) | 1–30 min | 5 min | `long_break_duration_min` | "Long break duration, 5 minutes, adjustable 1 to 30 minutes" |
-| | Long break interval | Number picker (step 1) | 2–10 cycles | 4 cycles | `long_break_interval` | "Long break every 4 cycles, adjustable 2 to 10" |
-| **Enforcement** | Strict mode | Toggle | On / Off | Off | `strict_mode` | "Strict mode, off. When on, breaks cannot be skipped" |
-| | Lock screen during break | Toggle | On / Off | Off | `lock_screen_break` | "Lock screen during break, off" |
-| | Require confirmation to skip | Toggle | On / Off | On | `confirm_skip` | "Confirm before skipping break, on" |
+| **Timer** | Work duration | Option picker | 10–30 min | 20 min | `work_duration_minutes` | "Work duration, 20 minutes" |
+| **Break** | Break duration | Option picker | 15–60 sec | 20 sec | `rest_duration_seconds` | "Break duration, 20 seconds" |
+| | Natural break threshold | Option picker | 2–15 min | 5 min | `natural_break_minutes` | "Natural break, 5 minutes" |
+| | Snooze duration | Option picker | 1–10 min | 5 min | `snooze_minutes` | "Snooze, 5 minutes" |
+| **Enforcement** | Enforcement mode | Radio group | `BLOCKER_OVERLAY` / `NOTIFICATION_ONLY` | `BLOCKER_OVERLAY` | `enforcement_mode` | "Enforcement mode, blocker overlay" |
+| | Strict mode | Toggle | On / Off | Off | `strict_mode` | "Strict mode, off. When on, breaks require a hold to skip" |
 | **Alerts** | Sound enabled | Toggle | On / Off | On | `sound_enabled` | "Play break sounds, on" |
 | | Vibration enabled | Toggle | On / Off | On | `vibration_enabled` | "Vibrate on break, on" |
-| | Notification channel | Radio group | Silent / Default / Important | Default | `notification_importance` | "Notification importance, default" |
-| | Pre-break warning | Toggle + picker | Off / 30s / 1m / 2m | 30 sec | `pre_break_warning_sec` | "Warn before break, 30 seconds" |
-| **Appearance** | Theme | Radio group | System / Light / Dark | System | `theme_mode` | "App theme, follow system" |
-| | Accent color | Color picker (preset palette) | 8 Material colors | Blue | `accent_color` | "Accent color, blue" |
-| | Keep screen on | Toggle | On / Off | On | `keep_screen_on` | "Keep screen on during work, on" |
-| **Startup** | Auto-start on boot | Toggle | On / Off | Off | `auto_start_boot` | "Start automatically on device boot, off" |
-| | Start minimized | Toggle | On / Off | Off | `start_minimized` | "Start minimized to notification, off" |
+| **Appearance** | Theme | Radio group | `OLED_BLACK` / `DARK` / `LIGHT` | `OLED_BLACK` | `app_theme` | "App theme, OLED black" |
+| **Startup** | Auto-start on boot | Toggle | On / Off | Off | `start_on_boot` | "Start automatically on device boot, off" |
 
 ---
 
@@ -54,9 +47,9 @@
 
 | State | Visual Elements | Text Content | Primary Action | Secondary Action | Accessibility Labels |
 |-------|-----------------|--------------|----------------|------------------|----------------------|
-| **Countdown** | • Full-screen circular progress (blue→green gradient)<br>• Large center: SS remaining<br>• "Look 20ft away" illustration (animated eyes)<br>• Skip button (bottom, ghost)<br>• Snooze button (bottom, outlined) | Title: "Break Time"<br>Instruction: "Look at something 20 feet away for 20 seconds"<br>Skip: "Skip break"<br>Snooze: "Snooze 1 minute" | Auto-complete (0:00) → dismiss overlay, return to Main **Working** | Skip → confirm dialog (if enabled) → dismiss<br>Snooze → transitions to **Snooze confirmation** | Progress: "Break timer, {seconds} seconds remaining"<br>Instruction: "Look 20 feet away for 20 seconds"<br>Skip: "Skip this break"<br>Snooze: "Delay break by 1 minute" |
+| **Countdown** | • Full-screen circular progress (blue→green gradient)<br>• Large center: SS remaining<br>• "Look 20ft away" illustration (animated eyes)<br>• Skip button (bottom, ghost)<br>• Snooze button (bottom, outlined) | Title: "Break Time"<br>Instruction: "Look at something 20 feet away for 20 seconds"<br>Skip: "Skip break"<br>Snooze: "Snooze {snoozeMinutes} minutes" (pref, default 5, range 1–10) | Auto-complete (0:00) → dismiss overlay, return to Main **Working** | Skip → confirm dialog (if enabled) → dismiss<br>Snooze → transitions to **Snooze confirmation** | Progress: "Break timer, {seconds} seconds remaining"<br>Instruction: "Look 20 feet away for 20 seconds"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
 | **Hold-to-skip** | • Countdown UI + hold overlay (semi-transparent)<br>• "Hold to skip" prompt with fill animation<br>• Cancel zone (tap outside) | "Hold to skip break…"<br>Progress ring around button | Hold 2s → skip confirmed → dismiss | Release / tap outside → return to **Countdown** | "Hold to skip break, 2 seconds. Release to cancel." |
-| **Snooze confirmation** | • Modal bottom sheet<br>• "Snooze for 1 minute?"<br>• Confirm (primary), Cancel (secondary) | Title: "Snooze Break"<br>Body: "Break will resume in 1 minute"<br>Confirm: "Snooze"<br>Cancel: "Cancel" | Confirm → dismiss overlay, schedule break in 1m, Main → **Snoozed** | Cancel → return to **Countdown** | "Snooze break for 1 minute. Confirm or cancel." |
+| **Snooze confirmation** | • Modal bottom sheet<br>• "Snooze for {snoozeMinutes} minutes?"<br>• Confirm (primary), Cancel (secondary) | Title: "Snooze Break"<br>Body: "Break will resume in {snoozeMinutes} minutes"<br>Confirm: "Snooze"<br>Cancel: "Cancel" | Confirm → dismiss overlay, schedule break in 1m, Main → **Snoozed** | Cancel → return to **Countdown** | "Snooze break for {snoozeMinutes} minutes. Confirm or cancel." |
 
 ---
 
@@ -176,7 +169,7 @@ flowchart TD
 
 **Details:**
 - Skip confirmation: Material AlertDialog, "Skip this break?" / "Skip" / "Cancel"
-- Snooze confirmation: BottomSheet, "Snooze for 1 minute?" / "Snooze" / "Cancel"
+- Snooze confirmation: BottomSheet, "Snooze for {snoozeMinutes} minutes?" / "Snooze" / "Cancel"
 - Hold-to-skip: Long press Skip button (2s), visual fill ring, release to cancel
 - Accessibility: All actions announced via TalkBack, hold-to-skip has custom action
 
