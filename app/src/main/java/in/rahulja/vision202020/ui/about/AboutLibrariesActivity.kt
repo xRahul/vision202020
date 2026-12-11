@@ -20,7 +20,7 @@ import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
 import `in`.rahulja.vision202020.data.UserPreferences
 import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 
 class AboutLibrariesActivity : ComponentActivity() {
@@ -32,18 +32,17 @@ class AboutLibrariesActivity : ComponentActivity() {
             ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
             ?: AppThemeMode.OLED_BLACK
         val repository = PreferencesRepositoryImpl(applicationContext.dataStore)
-        // Hoisted out of composition (lint): catch without emit, initial theme retained on failure.
+        // Hoisted out of composition (lint): on any read failure emit strict-safe prefs
+        // retaining the intent theme, instead of crashing on a non-IOException.
         val safePreferencesFlow = repository.preferencesFlow.catch { exception ->
-            if (exception is IOException) {
-                Log.w(TAG, "Preferences read failed; keeping initial theme", exception)
-            } else {
-                throw exception
-            }
+            if (exception is CancellationException) throw exception
+            Log.w(TAG, "Preferences read failed; keeping initial theme", exception)
+            emit(UserPreferences(appTheme = initialTheme, strictMode = true))
         }
 
         setContent {
             val preferences by safePreferencesFlow
-                .collectAsStateWithLifecycle(initialValue = UserPreferences(appTheme = initialTheme))
+                .collectAsStateWithLifecycle(initialValue = UserPreferences(appTheme = initialTheme, strictMode = true))
 
             VisionTheme(appTheme = preferences.appTheme) {
                 val resources = LocalResources.current

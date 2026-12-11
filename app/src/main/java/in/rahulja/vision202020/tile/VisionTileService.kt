@@ -25,7 +25,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -42,16 +41,11 @@ open class VisionTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        // Eagerly populate strict mode from prefs so onClick() sees it even if the flow
-        // hasn't emitted yet (race on first tap after reboot).
-        serviceScope.launch {
-            runCatchingCancellable {
-                PreferencesRepositoryImpl(applicationContext.dataStore)
-                    .preferencesFlow
-                    .first()
-                    .let { strictMode = it.strictMode }
-            }.onFailure { Log.w(TAG, "Preferences read failed; keeping last known strict mode", it) }
-        }
+        // Fail closed until the collector below emits: a stale strictMode=false from a previous
+        // listening session must never authorize a tap. Tile clicks only occur while listening,
+        // so this single collector is the only writer after the reset. (No eager first() read:
+        // it raced the collector and could overwrite a fresh value with a stale one.)
+        strictMode = true
         observerJob?.cancel()
         observerJob = serviceScope.launch {
             VisionTimerService.timerStatus.collect { status ->
@@ -65,11 +59,15 @@ open class VisionTileService : TileService() {
                     .map { it.strictMode }
                     .distinctUntilChanged()
                     .collect { strictMode = it }
-            }.onFailure { Log.w(TAG, "Preferences read failed; keeping last known strict mode", it) }
+            }.onFailure {
+                strictMode = true
+                Log.w(TAG, "Preferences read failed; forcing strict mode", it)
+            }
         }
     }
 
     override fun onStopListening() {
+        strictMode = true
         observerJob?.cancel()
         strictJob?.cancel()
         lastState = null

@@ -12,24 +12,24 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 
 | Action | Extras | Response Semantics | Error Handling |
 |--------|--------|-------------------|----------------|
-| `START` | `durationSec: Int` (optional, default 20min) | Async — returns immediately; `StateFlow` emits `Running` within 100ms | Invalid duration → `IllegalArgumentException` logged, uses default |
-| `RESTORE` | none | Reconstructs timer from persisted state; emits current `TimerStatus` | Corrupt persistence → resets to `Idle`, logs warning |
-| `PAUSE` | none | Idempotent — emits `Paused` if `Running`, no-op otherwise | None |
-| `RESUME` | none | Idempotent — emits `Running` if `Paused`, no-op otherwise | None |
-| `RESET` | none | Emits `Idle`, cancels all alarms/notifications | None |
-| `STOP` | none | Emits `Idle`, stops foreground service, cancels alarms | None |
-| `TRIGGER_BREAK` | `totalSec: Int`, `strictMode: Boolean` | Starts break countdown; emits `BreakRunning` | Invalid params → uses defaults (20s, strict=false) |
-| `COMPLETE_BREAK` | `fromBreakUi: Boolean` | Ends break; emits `Running` (work) or `Idle` (if cycles done) | None |
-| `SNOOZE` | `minutes: Int` (1–60) | Delays break; emits `Snoozed` with `resumeAt` timestamp | Out of range → clamps to 1/60, logs warning |
-| `TOGGLE` | none | `Running`↔`Paused`, `Idle`→`START(default)` | None |
+| `START` | none (duration comes from prefs `workDurationMinutes`) | Async — returns immediately; `StateFlow` emits fresh `Working` | None (prefs clamped at read/write) |
+| `RESTORE` | none | No-op on a live service (restore runs in `onCreate` via `restoreSessionIfNeeded()`) | No/invalid snapshot → service `stopSelf()`s; never reconstructs or starts fresh here |
+| `PAUSE` | none | Idempotent — emits `Working` with `pauseReason=MANUAL` if running and not paused, no-op otherwise | None |
+| `RESUME` | none | Idempotent — emits running `Working` if paused, no-op otherwise | None |
+| `RESET` | none | If a session is active, `engine.reset()` emits fresh `Working` (not `Idle`); no-op if no session | None |
+| `STOP` | none | Emits `Idle`, stops foreground service | None |
+| `TRIGGER_BREAK` | none (duration/strict from prefs) | Starts break countdown; emits `RestBreak` | None |
+| `COMPLETE_BREAK` | `fromBreakUi: Boolean` (the only extra) | Ends break; emits fresh `Working`. In strict mode a non-`fromBreakUi` request is gated (break alert reposted) | None |
+| `SNOOZE` | none (minutes from pref `snoozeMinutes`, range 1–10, default 5) | Delays break; emits `Snoozed` with `remainingSeconds = totalSeconds = snoozeMinutes * 60` and an elapsedRealtime `deadlineTimestampMs` | None (no clamping of an extra; pref clamped) |
+| `TOGGLE` | none | Resolved against the restored state after restore (tile/widget entry point) | None |
 
-**Versioning:** Action strings are stable. New actions append-only. Extras are optional with defaults — forward/backward compatible.
+**Versioning:** Action strings are stable. New actions append-only. `START`/`SNOOZE`/`TRIGGER_BREAK` take no duration extras (prefs-driven); the only action extra in use is `COMPLETE_BREAK`'s `fromBreakUi`.
 
 ---
 
 ## 2. StateFlow Contract
 
-**Component:** `VisionTimerStateHolder`  
+**Component:** `TimerStateStore` (`domain/TimerStateStore.kt` + `TimerStateStoreImpl`), exposed via the `VisionTimerService` companion
 **Type:** `StateFlow<TimerStatus>` (read-only, single writer: `VisionTimerService`)  
 **Thread-safety:** Safe for multi-subscriber observation (UI, Tile, Widget, Notification)
 
@@ -37,18 +37,17 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 
 | State | Fields | Emitted By |
 |-------|--------|------------|
-| `Idle` | — | `RESET`, `STOP`, cycles complete |
-| `Running` | `remainingSec: Int`, `totalSec: Int`, `cycle: Int`, `maxCycles: Int` | `START`, `RESUME`, `COMPLETE_BREAK` |
-| `Paused` | `remainingSec: Int`, `totalSec: Int`, `cycle: Int`, `maxCycles: Int` | `PAUSE`, `TOGGLE` from Running |
-| `BreakRunning` | `remainingSec: Int`, `totalSec: Int`, `strictMode: Boolean`, `cycle: Int` | `TRIGGER_BREAK` |
-| `Snoozed` | `resumeAt: Long` (epoch ms), `cycle: Int` | `SNOOZE` |
+| `Idle` | — | Initial state, `STOP` |
+| `Working` | `remainingSeconds: Int`, `elapsedSeconds: Int`, `totalSeconds: Int`, `pauseReason: PauseReason`, `deadlineTimestampMs: Long` (elapsedRealtime), `remainingAtPauseMs: Long` (paused iff `pauseReason != NONE` — there is no separate `Paused` state) | `START`, `RESUME`, `COMPLETE_BREAK`, `RESET` |
+| `RestBreak` | `remainingSeconds: Int`, `totalSeconds: Int`, `breakStartedTimestampMs: Long` (elapsedRealtime) | `TRIGGER_BREAK`, tick/deadline expiry, `Snoozed` expiry |
+| `Snoozed` | `remainingSeconds: Int`, `totalSeconds: Int`, `deadlineTimestampMs: Long` (elapsedRealtime) | `SNOOZE` |
 
 **Subscription semantics:**
-- `subscriptionCount == 0` → service may stop foreground (after grace period)
+- No subscription-count lifecycle exists (zero `subscriptionCount` in src): the service never stops because observers reach zero. It stops only on restore failure (no resumable snapshot and no pending command → `stopSelf()`), explicit `STOP`, or timer-stop teardown
 - Replay: `1` — new subscribers receive latest state immediately
 - No backpressure — UI must handle rapid emissions (tick = 1s)
 
-**Error handling:** StateFlow never errors. Invalid internal state → logs + emits `Idle`.
+**Error handling:** StateFlow never errors.
 
 **Versioning:** `TimerStatus` is sealed — new states are non-breaking additions. Fields append-only with defaults.
 
@@ -61,8 +60,8 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 
 | Callback | Trigger | Contract Action |
 |----------|---------|-----------------|
-| `onTileAdded()` | User adds tile | Register StateFlow subscription; update tile UI |
-| `onTileRemoved()` | User removes tile | Unsubscribe; release resources |
+| `onTileAdded()` | User adds tile | No override in code (platform default; subscription happens in `onStartListening()` only) |
+| `onTileRemoved()` | User removes tile | No override in code (platform default) |
 | `onStartListening()` | Tile becomes visible | Subscribe to StateFlow; push current state |
 | `onStopListening()` | Tile hidden | Unsubscribe |
 | `onClick()` | User taps tile | Dispatch `TOGGLE` intent to service |
@@ -71,13 +70,13 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 
 | TimerStatus | Tile Label | Tile Icon | Tile State |
 |-------------|------------|-----------|------------|
-| `Idle` | "Start" | Play | `STATE_INACTIVE` |
-| `Running` | "Pause" | Pause | `STATE_ACTIVE` |
-| `Paused` | "Resume" | Play | `STATE_INACTIVE` |
-| `BreakRunning` | "Break" | Coffee | `STATE_ACTIVE` |
-| `Snoozed` | "Snoozed" | Snooze | `STATE_INACTIVE` |
+| `Idle` | Tap to start | `ic_stat_vision` (single icon for all states) | `STATE_INACTIVE` |
+| `Working` (running) | Time left | `ic_stat_vision` | `STATE_ACTIVE` |
+| `Working` (paused) | Paused + time left | `ic_stat_vision` | `STATE_INACTIVE` |
+| `RestBreak` | Rest + remaining | `ic_stat_vision` | `STATE_ACTIVE` |
+| `Snoozed` | Snoozed + time left | `ic_stat_vision` | `STATE_ACTIVE` |
 
-**Error handling:** Exceptions in callbacks → log + show "Error" tile state (inactive). Never crash host.
+**Error handling:** There is no "Error" tile state (tile mapping has only `STATE_ACTIVE`/`STATE_INACTIVE`). A prefs-read failure in the strict-mode collector fails closed (`strictMode = true`).
 
 **Versioning:** Tile API is Android platform-defined. Service intent actions (Section 1) are the extension point.
 
@@ -86,27 +85,23 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 ## 4. Widget Contract
 
 **Component:** `VisionGlanceWidget` (Glance `AppWidget`)  
-**Update trigger:** `StateFlow` subscription + `GlanceAppWidget.update()`
+**Update trigger:** The service calls `VisionGlanceWidget().updateAll(context)` on state change (5 s throttle, `WIDGET_UPDATE_INTERVAL_MS`); each update runs `provideGlance(context, id)`, which samples `VisionTimerService.timerStatus` every 5 s and re-reads prefs (500 ms timeout, strict fallback)
 
 ### provideGlance() Contract
 
-```
-@Composable
-fun provideGlance(state: TimerStatus): GlanceIdling
-```
+Actual entry point: `override suspend fun provideGlance(context: Context, id: GlanceId)` (not a `@Composable fun provideGlance(state): GlanceIdling` taking state as a parameter). It reads prefs with a 500 ms timeout (strict fallback on timeout/failure), samples `timerStatus` at the 5 s update interval, then `provideContent { … }` composes title/status/button.
 
 | TimerStatus | Primary Button | Secondary Button | Tap Action (Non-button) |
 |-------------|----------------|------------------|-------------------------|
-| `Idle` | "Start" → `START` | — | Opens MainActivity |
-| `Running` | "Pause" → `PAUSE` | — | Opens MainActivity |
-| `Paused` | "Resume" → `RESUME` | — | Opens MainActivity |
-| `BreakRunning` (strict=false) | "Skip" → `COMPLETE_BREAK(fromBreakUi=true)` | "Snooze 5m" → `SNOOZE(5)` | Opens BreakActivity |
-| `BreakRunning` (strict=true) | — | — | Opens BreakActivity (full-screen) |
-| `Snoozed` | "Resume Now" → `RESUME` | — | Opens MainActivity |
+| `Idle` | One button → `WidgetToggleActionCallback` → `VisionTimerService.toggle()` | — | Title row only (large size, when shown) → `MainActivity` |
+| `Working` | One button → toggle callback (pause/resume label) | — | Title row only → `MainActivity` |
+| `RestBreak` (strict=false) | One button → toggle callback (service completes the break) | — | Title row only → `MainActivity` |
+| `RestBreak` (strict=true) | One button → `actionStartActivity(BreakLauncher.intent)` (opens break screen; must not skip) | — | Title row only → `MainActivity` |
+| `Snoozed` | One button → toggle callback | — | Title row only → `MainActivity` |
 
-**Error handling:** Glance recomposition errors → fallback to "Error" text, log. Widget never crashes launcher.
+**Error handling:** There is no recomposition "Error" text fallback in code. Prefs-read failures fall back to strict-default prefs (timeout + catch-emit); widget toggle denial shows a Toast (`notifyToggleDenied`).
 
-**Versioning:** Glance layout is versioned via `android:versionCode` in widget info. StateFlow contract (Section 2) drives content — backward compatible.
+**Versioning:** `vision_widget_info.xml` has no `android:versionCode` attribute (it declares min/target sizes and `updatePeriodMillis=0`); content is driven by the sampled `timerStatus`/prefs in `provideGlance` — backward compatible.
 
 ---
 
@@ -119,13 +114,17 @@ fun provideGlance(state: TimerStatus): GlanceIdling
 
 | Notification Context | Button Label | Action Intent | Extras |
 |----------------------|--------------|---------------|--------|
-| Work running | Pause | `PAUSE` | — |
-| Work paused | Resume | `RESUME` | — |
-| Break (non-strict) | Skip | `COMPLETE_BREAK` | `fromBreakUi=true` |
-| Break (non-strict) | Snooze 5m | `SNOOZE` | `minutes=5` |
-| Break (strict) | — | — | Tap → `BreakActivity` |
-| Any | Stop | `STOP` | — |
-| Any | Reset | `RESET` | — |
+| Working (running) | Pause | `PAUSE` | — |
+| Working (paused) | Resume | `RESUME` | — |
+| Working | Take Break | `TRIGGER_BREAK` | — |
+| Working | Reset | `RESET` | — |
+| Working | Stop | `STOP` | — |
+| RestBreak (timer + break alert, non-strict only) | Looked Away | `COMPLETE_BREAK` | `fromBreakUi=false` (notification path; strict-gated) |
+| RestBreak (timer + break alert) | Snooze (`snoozeMinutes` pref, default 5m) | `SNOOZE` | — (no minutes extra) |
+| RestBreak (timer notification only, non-strict) | Stop | `STOP` | — |
+| RestBreak (strict) | Snooze only on the break alert; skip needs the hold on the break screen | `SNOOZE` | Tap break alert → `BreakActivity` (full-screen intent) |
+| Snoozed (timer notification) | Take Break, Stop | `TRIGGER_BREAK`, `STOP` | — |
+| Idle (timer notification) | Start | `START` | — |
 
 **PendingIntent flags:** `FLAG_IMMUTABLE | FLAG_UPDATE_CURRENT`
 
@@ -138,7 +137,7 @@ fun provideGlance(state: TimerStatus): GlanceIdling
 ## 6. Overlay Contract
 
 **Component:** `OverlayManager` (system alert window)  
-**Entry point:** `showBreakOverlay(remainingSec, totalSec, strictMode, snoozeMin, theme, onSkip, onSnooze)`
+**Entry point:** `showBreakOverlay(remainingSeconds, totalSeconds, strictMode, snoozeMinutes, appTheme, onSkip, onSnooze)`
 
 ### Parameters
 
@@ -146,11 +145,11 @@ fun provideGlance(state: TimerStatus): GlanceIdling
 |-------|------|-------------|
 | `remainingSec` | `Int` | Countdown seconds (updates via callback) |
 | `totalSec` | `Int` | Total break duration (for progress ring) |
-| `strictMode` | `Boolean` | If true, hide skip/snooze buttons |
-| `snoozeMin` | `Int` | Default snooze minutes (1–60) |
-| `theme` | `OverlayTheme` | `Light` / `Dark` / `System` |
-| `onSkip` | `() → Unit` | Callback → service `COMPLETE_BREAK(fromBreakUi=true)` |
-| `onSnooze` | `(minutes: Int) → Unit` | Callback → service `SNOOZE(minutes)` |
+| `strictMode` | `Boolean` | If true, skip requires a 2 s hold; the snooze button is always shown (snooze is unconditional, including in strict mode) |
+| `snoozeMinutes` | `Int` | Snooze minutes from pref (1–10, default 5) |
+| `appTheme` | `AppThemeMode` | `LIGHT` / `DARK` / `OLED_BLACK` |
+| `onSkip` | `() → Unit` | Callback → service `COMPLETE_BREAK(fromBreakUi=true)` (via `completeBreakGated`) |
+| `onSnooze` | `() → Unit` | Callback → service snooze using the `snoozeMinutes` pref (no minutes argument) |
 
 ### Lifecycle
 
@@ -161,48 +160,40 @@ fun provideGlance(state: TimerStatus): GlanceIdling
 | `onSkip` invoked | Remove window → callback → service |
 | `onSnooze` invoked | Remove window → callback → service |
 | Break ends naturally | Remove window (no callback) |
-| Permission revoked | Log warning, fallback to full-screen `BreakActivity` |
+| Permission revoked / keyguard locked | Overlay not shown; service falls back to the break notification (full-screen intent) |
 
-**Error handling:** WindowManager exceptions → log, start `BreakActivity` as fallback. Callbacks wrapped in try-catch.
+**Error handling:** No overlay permission → `showBreakOverlay()` returns silently and the break notification is used instead. `onSkip`/`onSnooze` are direct dismiss+callback wrappers (not try-catch wrapped); the try blocks in `OverlayManager` cover `addView`/config-change `updateViewLayout` only.
 
-**Versioning:** Callback interface is SAM — new parameters append with defaults. `OverlayTheme` enum append-only.
+**Versioning:** Callback interface is SAM — new parameters append with defaults. `AppThemeMode` (`LIGHT`/`DARK`/`OLED_BLACK`) is the theme type.
 
 ---
 
 ## 7. BreakActivity Contract
 
-**Component:** `BreakActivity` (full-screen, `Theme.Translucent.NoTitleBar`)  
+**Component:** `BreakActivity` (full-screen; `setShowWhenLocked` + `setTurnScreenOn` + `FLAG_KEEP_SCREEN_ON`)
 **Launch:** `Intent` from notification tap (strict break) or overlay skip/snooze fallback
 
 ### Intent Extras
 
-| Extra | Type | Default |
-|-------|------|---------|
-| `totalSec` | `Int` | 20 |
-| `strictMode` | `Boolean` | `false` |
-| `snoozeMin` | `Int` | 5 |
+None. The activity reads the current state from `VisionTimerService.timerStatus` and prefs from `PreferencesRepository` (`strictMode`, `snoozeMinutes`, `restDurationSeconds`); until prefs load it uses strict-safe defaults (`UserPreferences(strictMode = true)`) and `canSkip()` ignores skips.
 
 ### UI Contract
 
 | Element | Behavior |
 |---------|----------|
 | Countdown ring | Updates every second from `remainingSec` |
-| Skip button | Visible if `!strictMode` → `finish()` + `COMPLETE_BREAK(fromBreakUi=true)` |
-| Snooze button | Visible if `!strictMode` → shows dialog → `SNOOZE(minutes)` + `finish()` |
-| Back press | If `strictMode` → no-op (consumed). Else → `COMPLETE_BREAK(fromBreakUi=true)` + `finish()` |
-| Activity finish | Always removes overlay if showing |
+| Skip button | Always visible, but behaviour depends on mode: non-strict → plain tap → `finish()` + `COMPLETE_BREAK(fromBreakUi=true)`; strict → 2 s hold-to-skip (TalkBack: confirm dialog) |
+| Snooze button | Always visible (strict included) → service snooze with the `snoozeMinutes` pref + `finish()` (no dialog) |
+| Back press | Always swallowed (both modes); skipping requires the visible Skip/hold control |
+| Activity finish | Finishes on skip/snooze or the cold-start guard; the overlay is dismissed by the service on state change, not by this activity |
 
 ### Result Codes (setResult)
 
-| Code | Meaning |
-|------|---------|
-| `RESULT_OK` | Break completed normally |
-| `RESULT_CANCELED` | User skipped (non-strict) |
-| `RESULT_FIRST_USER + 1` | User snoozed |
+None — `BreakActivity` never calls `setResult`; outcomes go through service actions (`COMPLETE_BREAK` / `SNOOZE`).
 
-**Error handling:** Uncaught exceptions → `finish()` + log. Service receives no callback — timer continues via StateFlow.
+**Error handling:** There is no uncaught-exception → `finish()` handler. A prefs-flow failure falls back to strict-safe defaults (`UserPreferences(strictMode = true)`); the cold-start guard finishes only when no `RestBreak` is observed within 2 s. Service completion goes through actions, not activity results.
 
-**Versioning:** Intent extras optional with defaults. Result codes stable. New extras append-only.
+**Versioning:** No intent extras and no result codes (see above); new service actions append-only.
 
 ---
 
@@ -212,31 +203,19 @@ fun provideGlance(state: TimerStatus): GlanceIdling
 
 | Contract | Min API | Target API | Deprecation Policy |
 |----------|---------|------------|-------------------|
-| Service Intents | 24 | 34 | Never remove actions; only add |
-| StateFlow | 24 | 34 | Sealed interface — new states OK |
-| Tile Service | 24 | 34 | Platform-defined |
-| Glance Widget | 24 | 34 | Layout versioned via widget info |
-| Notifications | 24 | 34 | Channel stable; actions via intents |
-| Overlay Manager | 24 | 34 | Permission gated; fallback to Activity |
-| BreakActivity | 24 | 34 | Intent extras append-only |
+| Service Intents | 26 | 36 | Never remove actions; only add |
+| StateFlow | 26 | 36 | Sealed interface — new states OK |
+| Tile Service | 26 | 36 | Platform-defined |
+| Glance Widget | 26 | 36 | Layout versioned via widget info |
+| Notifications | 26 | 36 | Channel stable; actions via intents |
+| Overlay Manager | 26 | 36 | Permission gated; fallback to break notification |
+| BreakActivity | 26 | 36 | No extras/result codes; state + prefs read from service/DataStore |
 
 ### Error Propagation
 
-- **Service layer:** Never throws — logs + emits safe state (`Idle`)
-- **UI layer (Tile/Widget/Overlay/Activity):** Catch all → log + fallback UI
-- **System callbacks:** Never crash host process
+- **Service layer:** Handler failures are caught (`runCatchingCancellable`) and logged under component tags; the service does not emit a synthetic `Idle` on handler errors
+- **UI surfaces:** Each surface has its own fail-safe, not a shared catch-all: tile/widget prefs failures fail closed to strict defaults, overlay falls back to the break notification, `BreakActivity` falls back to strict-safe prefs
 
 ### Observability
 
-All contract entry/exit points emit structured logs:
-```
-[Contract] Action=START durationSec=1200 correlationId=abc123
-[Contract] StateFlow.emit Running(remainingSec=1200, cycle=1)
-[Contract] Tile.onClick → TOGGLE
-[Contract] Widget.provideGlance Running→Pause button
-[Contract] Notification.action PAUSE
-[Contract] Overlay.showBreakOverlay strictMode=false
-[Contract] BreakActivity.finish result=OK
-```
-
-Correlation ID flows across contracts for end-to-end tracing.
+Components log failures with Android `Log` under component tags (e.g. tile/widget prefs-read failures fail closed to strict defaults). There are no `[Contract]` structured logs and no correlation IDs anywhere in code (grep-verified: zero `[Contract]` / `correlationId` strings in `app/src/main`).

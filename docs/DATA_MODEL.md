@@ -51,11 +51,11 @@ data class UserPreferences(
     val restDurationSeconds: Int = 20,
     val naturalBreakMinutes: Int = 5,
     val snoozeMinutes: Int = 5,
-    val enforcementMode: EnforcementMode = EnforcementMode.NOTIFICATION,
+    val enforcementMode: EnforcementMode = EnforcementMode.BLOCKER_OVERLAY,
     val strictMode: Boolean = false,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
-    val appTheme: AppTheme = AppTheme.SYSTEM,
+    val appTheme: AppThemeMode = AppThemeMode.OLED_BLACK,
     val startOnBoot: Boolean = false
 )
 ```
@@ -66,11 +66,11 @@ data class UserPreferences(
 | `restDurationSeconds` | 20 | 15–60 |
 | `naturalBreakMinutes` | 5 | 2–15 |
 | `snoozeMinutes` | 5 | 1–10 |
-| `enforcementMode` | NOTIFICATION | `NOTIFICATION`, `FULLSCREEN`, `OVERLAY` |
+| `enforcementMode` | BLOCKER_OVERLAY | `BLOCKER_OVERLAY`, `NOTIFICATION_ONLY` |
 | `strictMode` | false | — |
 | `soundEnabled` | true | — |
 | `vibrationEnabled` | true | — |
-| `appTheme` | SYSTEM | `LIGHT`, `DARK`, `SYSTEM` |
+| `appTheme` | OLED_BLACK | `LIGHT`, `DARK`, `OLED_BLACK` |
 | `startOnBoot` | false | — |
 
 ### SessionSnapshotCodec
@@ -100,26 +100,26 @@ Encodes/decodes `SessionSnapshot` to/from `String` for `DataStore` storage.
 stateDiagram-v2
     [*] --> Idle : App start / Session end
     
-    Idle --> Working : startSession()
-    Idle --> Idle : startOnBoot = true (auto)
+    Idle --> Working : start()
     
-    Working --> Working : tick (remainingSeconds--)
+    Working --> Working : tick (recompute remaining from deadlineTimestampMs − now)
     Working --> RestBreak : remainingSeconds == 0
     Working --> Working : pause(MANUAL) / pause(SCREEN_OFF)
-    Working --> Idle : cancelSession()
+    Working --> Idle : stop()
     
     state WorkingPaused <<choice>>
     Working --> WorkingPaused : pause()
     WorkingPaused --> Working : resume()
-    WorkingPaused --> Idle : cancelSession()
+    WorkingPaused --> Idle : stop()
     
-    RestBreak --> RestBreak : tick (remainingSeconds--)
+    RestBreak --> RestBreak : tick (recompute remaining from breakStartedTimestampMs)
     RestBreak --> Working : remainingSeconds == 0 (auto)
     RestBreak --> Snoozed : snooze()
-    RestBreak --> Idle : skipBreak() / cancelSession()
+    RestBreak --> Working : completeBreak()
+    RestBreak --> Idle : stop()
     
     Snoozed --> RestBreak : deadlineTimestampMs reached
-    Snoozed --> Idle : cancelSession()
+    Snoozed --> Idle : stop()
     
     Idle --> [*] : Process death (snapshot persisted)
 ```
@@ -128,20 +128,20 @@ stateDiagram-v2
 
 | From State | Trigger | To State | Action |
 |------------|---------|----------|--------|
-| `Idle` | `startSession()` | `Working` | Initialize `totalSeconds = workDurationMinutes * 60`, `deadlineTimestampMs = now + totalSeconds * 1000` |
-| `Working` | Tick (1s) | `Working` | `remainingSeconds--`, `elapsedSeconds++` |
-| `Working` | `remainingSeconds == 0` | `RestBreak` | `totalSeconds = restDurationSeconds`, `breakStartedTimestampMs = now` |
-| `Working` | `pause(MANUAL)` | `Working` (paused) | `pauseReason = MANUAL`, `remainingAtPauseMs = now` |
-| `Working` | `pause(SCREEN_OFF)` | `Working` (paused) | `pauseReason = SCREEN_OFF`, `remainingAtPauseMs = now`, `screenOffAtMs = now` |
-| `Working` (paused) | `resume()` | `Working` | `pauseReason = NONE`, recalculate `deadlineTimestampMs = now + remainingSeconds * 1000` |
-| `Working` | `cancelSession()` | `Idle` | Clear snapshot, `isSessionActive = false` |
-| `RestBreak` | Tick (1s) | `RestBreak` | `remainingSeconds--` |
+| `Idle` | `start()` | `Working` | Initialize `totalSeconds = workDurationMinutes * 60`, `deadlineTimestampMs = elapsedRealtime() + totalSeconds * 1000` |
+| `Working` | Tick (1s) | `Working` | Recompute from deadline: `remainingSeconds = ceil((deadlineTimestampMs − now) / 1000)`, `elapsedSeconds = totalSeconds − remainingSeconds` |
+| `Working` | `remainingSeconds == 0` | `RestBreak` | `totalSeconds = restDurationSeconds`, `breakStartedTimestampMs = now` (elapsedRealtime) |
+| `Working` | `pause(MANUAL)` | `Working` (paused) | `pauseReason = MANUAL`, `remainingAtPauseMs = deadlineTimestampMs − now` (a duration, ≥ 0) |
+| `Working` | `pause(SCREEN_OFF)` | `Working` (paused) | `pauseReason = SCREEN_OFF`, `remainingAtPauseMs = deadlineTimestampMs − now`, `screenOffAtMs = now` (elapsedRealtime) |
+| `Working` (paused) | `resume()` | `Working` | `pauseReason = NONE`, recalculate `deadlineTimestampMs = now + remainingAtPauseMs` |
+| `Working` | `stop()` | `Idle` | Clear snapshot, `isSessionActive = false` |
+| `RestBreak` | Tick (1s) | `RestBreak` | Recompute: `remainingSeconds = totalSeconds − ((now − breakStartedTimestampMs) / 1000)` |
 | `RestBreak` | `remainingSeconds == 0` | `Working` | New work cycle: `totalSeconds = workDurationMinutes * 60` |
-| `RestBreak` | `snooze()` | `Snoozed` | `deadlineTimestampMs = now + snoozeMinutes * 60 * 1000` |
-| `RestBreak` | `skipBreak()` | `Working` | Immediate next work cycle |
-| `RestBreak` | `cancelSession()` | `Idle` | Clear snapshot |
-| `Snoozed` | `deadlineTimestampMs reached` | `RestBreak` | Resume break with original `totalSeconds` |
-| `Snoozed` | `cancelSession()` | `Idle` | Clear snapshot |
+| `RestBreak` | `snooze()` | `Snoozed` | `remainingSeconds = totalSeconds = snoozeMinutes * 60`, `deadlineTimestampMs = now + snoozeMinutes * 60 * 1000` (snooze is allowed from any active state, no state gate beyond session-active) |
+| `RestBreak` | `completeBreak()` | `Working` | Immediate next work cycle (fresh `Working`; `SCREEN_OFF`-paused if the screen is currently off) |
+| `RestBreak` | `stop()` | `Idle` | Clear snapshot |
+| `Snoozed` | `deadlineTimestampMs reached` | `RestBreak` | Fresh break via `triggerBreak()`: `remainingSeconds = totalSeconds = restDurationSeconds` (not the snooze total) |
+| `Snoozed` | `stop()` | `Idle` | Clear snapshot |
 
 ### Pseudocode: Core Transition Logic
 
@@ -157,58 +157,63 @@ fun TimerStateMachine.transition(
             elapsedSeconds = 0,
             totalSeconds = prefs.workDurationMinutes * 60,
             pauseReason = PauseReason.NONE,
-            deadlineTimestampMs = System.currentTimeMillis() + prefs.workDurationMinutes * 60 * 1000L,
+            deadlineTimestampMs = SystemClock.elapsedRealtime() + prefs.workDurationMinutes * 60 * 1000L,
             remainingAtPauseMs = 0L
         )
         else -> current
     }
     is Working -> when (event) {
-        is Tick -> if (current.remainingSeconds > 0) current.copy(
-            remainingSeconds = current.remainingSeconds - 1,
-            elapsedSeconds = current.elapsedSeconds + 1
-        ) else RestBreak(
-            remainingSeconds = prefs.restDurationSeconds,
-            totalSeconds = prefs.restDurationSeconds,
-            breakStartedTimestampMs = System.currentTimeMillis()
-        )
+        is Tick -> {
+            val remainingMs = current.deadlineTimestampMs - now // now = SystemClock.elapsedRealtime()
+            if (remainingMs <= 0L) RestBreak(
+                remainingSeconds = prefs.restDurationSeconds,
+                totalSeconds = prefs.restDurationSeconds,
+                breakStartedTimestampMs = now
+            ) else current.copy(
+                remainingSeconds = ceilSeconds(remainingMs),
+                elapsedSeconds = (current.totalSeconds - ceilSeconds(remainingMs)).coerceAtLeast(0)
+            )
+        }
         is Pause -> current.copy(
             pauseReason = event.reason,
-            remainingAtPauseMs = System.currentTimeMillis()
+            remainingAtPauseMs = (current.deadlineTimestampMs - now).coerceAtLeast(0L) // duration, not a timestamp
         )
         is Resume -> current.copy(
             pauseReason = PauseReason.NONE,
-            deadlineTimestampMs = System.currentTimeMillis() + current.remainingSeconds * 1000L
+            deadlineTimestampMs = now + current.remainingAtPauseMs.coerceAtLeast(0L)
         )
-        is CancelSession -> Idle
+        is Stop -> Idle
         else -> current
     }
     is RestBreak -> when (event) {
-        is Tick -> if (current.remainingSeconds > 0) current.copy(
-            remainingSeconds = current.remainingSeconds - 1
-        ) else Working(
-            remainingSeconds = prefs.workDurationMinutes * 60,
-            elapsedSeconds = 0,
-            totalSeconds = prefs.workDurationMinutes * 60,
-            pauseReason = PauseReason.NONE,
-            deadlineTimestampMs = System.currentTimeMillis() + prefs.workDurationMinutes * 60 * 1000L,
-            remainingAtPauseMs = 0L
-        )
+        is Tick -> {
+            val elapsedSec = ((now - current.breakStartedTimestampMs) / 1000L).toInt()
+            val newRemaining = (current.totalSeconds - elapsedSec).coerceAtLeast(0)
+            if (newRemaining <= 0) Working( // completeBreak(): fresh cycle (SCREEN_OFF-paused if screen currently off)
+                remainingSeconds = prefs.workDurationMinutes * 60,
+                elapsedSeconds = 0,
+                totalSeconds = prefs.workDurationMinutes * 60,
+                pauseReason = PauseReason.NONE, // ENGINE: SCREEN_OFF when screenOffAtMs != 0
+                deadlineTimestampMs = now + prefs.workDurationMinutes * 60 * 1000L,
+                remainingAtPauseMs = 0L
+            ) else current.copy(remainingSeconds = newRemaining)
+        }
         is Snooze -> Snoozed(
-            remainingSeconds = current.totalSeconds,
-            totalSeconds = current.totalSeconds,
-            deadlineTimestampMs = System.currentTimeMillis() + prefs.snoozeMinutes * 60 * 1000L
+            remainingSeconds = prefs.snoozeMinutes * 60,
+            totalSeconds = prefs.snoozeMinutes * 60,
+            deadlineTimestampMs = now + prefs.snoozeMinutes * 60 * 1000L
         )
-        is SkipBreak -> Working(/* new cycle */)
-        is CancelSession -> Idle
+        is CompleteBreak -> Working(/* new cycle; SCREEN_OFF-paused if screen off */)
+        is Stop -> Idle
         else -> current
     }
     is Snoozed -> when (event) {
-        is SnoozeExpired -> RestBreak(
-            remainingSeconds = current.totalSeconds,
-            totalSeconds = current.totalSeconds,
-            breakStartedTimestampMs = System.currentTimeMillis()
+        is SnoozeExpired -> RestBreak( // triggerBreak(): fresh full break
+            remainingSeconds = prefs.restDurationSeconds,
+            totalSeconds = prefs.restDurationSeconds,
+            breakStartedTimestampMs = now
         )
-        is CancelSession -> Idle
+        is Stop -> Idle
         else -> current
     }
 }
@@ -222,13 +227,13 @@ fun TimerStateMachine.transition(
 
 1. **Non-negative time**: `remainingSeconds >= 0`, `elapsedSeconds >= 0`, `totalSeconds > 0`
 2. **Progress bound**: `elapsedSeconds + remainingSeconds == totalSeconds` (when not paused)
-3. **Pause consistency**: If `pauseReason != NONE`, then `remainingAtPauseMs > 0` and `deadlineTimestampMs` is stale
-4. **Deadline monotonicity**: `deadlineTimestampMs >= System.currentTimeMillis()` when `pauseReason == NONE`
-5. **Break timestamp validity**: `RestBreak.breakStartedTimestampMs <= System.currentTimeMillis()`
+3. **Pause consistency**: If `pauseReason != NONE`, then `remainingAtPauseMs >= 0` (pausing exactly at the deadline yields 0) and `deadlineTimestampMs` is stale
+4. **Deadline monotonicity**: All timestamps are `SystemClock.elapsedRealtime()` ms (never wall-clock); `deadlineTimestampMs >= elapsedRealtime()` while running (`pauseReason == NONE`). On load, a running (`NONE`) deadline more than `totalSeconds` ahead of `now` rejects the snapshot (exact bound, no grace); a paused deadline is stale/ignored and unchecked
+5. **Break timestamp validity**: `RestBreak.breakStartedTimestampMs <= elapsedRealtime()` (load rejects a start in the future, exact bound, no grace)
 
 ### SessionSnapshot Invariants
 
-1. `bootCount` equals `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); a mismatch on load discards the snapshot
+1. `bootCount` equals `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); a mismatch on load discards the snapshot, and a current boot count of `-1` (unavailable) never restores any snapshot
 2. `isSessionActive == true` iff `status != Idle`
 3. `screenOffAtMs` is `0` when the screen is on, otherwise the `elapsedRealtime` at screen-off; a future value on load discards the snapshot
 
@@ -240,14 +245,14 @@ fun TimerStateMachine.transition(
 | `restDurationSeconds` | `15..60` |
 | `naturalBreakMinutes` | `2..15` |
 | `snoozeMinutes` | `1..10` |
-| `enforcementMode` | Enum validity enforced by sealed class |
-| `appTheme` | Enum validity enforced by sealed class |
+| `enforcementMode` | Plain enum (`EnforcementMode`); an unrecognized stored string falls back to `BLOCKER_OVERLAY` on read |
+| `appTheme` | Plain enum (`AppThemeMode`); an unrecognized stored string falls back to `OLED_BLACK` on read |
 
 ### Cross-Entity Invariants
 
 1. `SessionSnapshot.status.totalSeconds` must equal corresponding preference (`workDurationMinutes * 60` or `restDurationSeconds`) at transition time
-2. `UserPreferences` changes apply to **next** cycle, not current running timer
-3. `strictMode == true` implies `enforcementMode != NOTIFICATION`
+2. `UserPreferences` changes apply **immediately**: `updatePreferences()` re-anchors the current `Working` cycle (a work-duration reduction past the new total triggers a break at once) and the current `RestBreak` (a rest-duration reduction can complete the break at once); applied live by the service
+3. `strictMode` gates break-skip completion (hold-to-skip) independently of `enforcementMode`, which only selects overlay vs notification-only delivery
 
 ---
 
@@ -267,16 +272,16 @@ Stored as typed `Preferences` keys:
 
 | Key | Type | Example |
 |-----|------|---------|
-| `workDurationMinutes` | `Int` | `20` |
-| `restDurationSeconds` | `Int` | `20` |
-| `naturalBreakMinutes` | `Int` | `5` |
-| `snoozeMinutes` | `Int` | `5` |
-| `enforcementMode` | `String` | `"NOTIFICATION"` |
-| `strictMode` | `Boolean` | `false` |
-| `soundEnabled` | `Boolean` | `true` |
-| `vibrationEnabled` | `Boolean` | `true` |
-| `appTheme` | `String` | `"SYSTEM"` |
-| `startOnBoot` | `Boolean` | `false` |
+| `work_duration_minutes` | `Int` | `20` |
+| `rest_duration_seconds` | `Int` | `20` |
+| `natural_break_minutes` | `Int` | `5` |
+| `snooze_minutes` | `Int` | `5` |
+| `enforcement_mode` | `String` | `"BLOCKER_OVERLAY"` |
+| `strict_mode` | `Boolean` | `false` |
+| `sound_enabled` | `Boolean` | `true` |
+| `vibration_enabled` | `Boolean` | `true` |
+| `app_theme` | `String` | `"OLED_BLACK"` |
+| `start_on_boot` | `Boolean` | `false` |
 
 ### Encoding Details
 
@@ -296,6 +301,7 @@ Stored as typed `Preferences` keys:
 ### Migration Rules
 
 - No migration: payloads whose version is not `2`, whose field count is not five, or whose fields do not parse decode to `null` and are discarded (fresh start). There is no v1→v2 migration.
+- Range validation (in addition to parsing): `bootCount < -1` or `screenOffAtMs < 0` → discard; Working totals must be `1..1800`, RestBreak `1..60`, Snoozed `1..600` (producer maxima from `PreferenceLimits`); `remaining > total`, `elapsed > total`, or `remainingAtPauseMs > total * 1000` → discard; negative deadline/start/remaining fields → discard; exact per-state field counts (`I`=1, `W`=7, `R`/`S`=4). See `SessionSnapshotCodec.decode()`.
 
 ### Migration Implementation
 
@@ -309,7 +315,7 @@ if (parts.size != 5 || parts[0] != VERSION) return null // VERSION = "2"
 ### Boot Count Migration
 
 - `bootCount` is `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); the app does not increment it
-- A mismatch with the current boot count on load discards the snapshot
+- A mismatch with the current boot count on load discards the snapshot; a **current** boot count of `-1` (unavailable) discards everything — nothing ever restores (fail-safe, no heuristic fallback)
 - No migration needed
 
 ### Backward Compatibility Guarantees
@@ -333,4 +339,4 @@ if (parts.size != 5 || parts[0] != VERSION) return null // VERSION = "2"
 | `SessionSnapshot` | DataStore (String key) | Pipe-delimited v2 (`2\|<active>\|<bootCount>\|<screenOffAtMs>\|<body>`) | Leading `2`; other versions discarded |
 | `UserPreferences` | DataStore (Preferences) | Proto per-key | Per-key defaults |
 
-All transitions deterministic, time-sourced from `System.currentTimeMillis()`, and survive process death via atomic DataStore writes.
+All transitions deterministic, time-sourced from `SystemClock.elapsedRealtime()`, and survive process death via atomic DataStore writes.

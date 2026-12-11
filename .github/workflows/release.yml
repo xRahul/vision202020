@@ -19,16 +19,15 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   prepare-release:
     name: Prepare & Verify Release
-    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    concurrency:
+      group: release-prepare
+      cancel-in-progress: false
     permissions:
       contents: write
       actions: write
@@ -43,6 +42,7 @@ jobs:
         id: versioning
         env:
           BUMP: ${{ github.event.inputs.bump }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -73,12 +73,60 @@ jobs:
           NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
           VERSION="${MAJOR}.${MINOR}.${PATCH}"
 
-          if [ -n "$(git ls-remote --tags origin "refs/tags/$NEW_TAG")" ]; then
-            echo "ERROR: remote tag $NEW_TAG already exists; refusing to overwrite it." >&2
-            echo "Recovery: dispatch this workflow at the existing tag to rebuild and republish it." >&2
-            exit 1
+          MODE=fresh
+          TAG_NAME="$NEW_TAG"
+          VERSION_CODE=""
+
+          # Orphan resume: latest tag points at origin/main HEAD but was
+          # never published (tagged push succeeded, dispatch did not).
+          # Resume it instead of bumping past it and stranding it.
+          LATEST_SHA=""
+          if git rev-parse -q --verify "refs/tags/$LATEST_TAG" >/dev/null 2>&1; then
+            LATEST_SHA=$(git rev-list -n1 "$LATEST_TAG")
+          fi
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ -n "$LATEST_SHA" ] && [ "$LATEST_SHA" = "$HEAD_SHA" ] \
+             && [ -n "$(git ls-remote --tags origin "refs/tags/$LATEST_TAG")" ] \
+             && ! gh release view "$LATEST_TAG" >/dev/null 2>&1; then
+            FILE_VER=$(sed -n 's/^versionName=//p' version.properties | tr -d '\r')
+            if [ "$FILE_VER" != "${LATEST_TAG#v}" ]; then
+              echo "ERROR: unpublished tag $LATEST_TAG at origin/main but version.properties is $FILE_VER; ambiguous state, refusing to guess." >&2
+              exit 1
+            fi
+            MODE=resume
+            TAG_NAME="$LATEST_TAG"
+            VERSION="${LATEST_TAG#v}"
+            VERSION_CODE=$(sed -n 's/^versionCode=//p' version.properties | tr -d '\r')
+            RELEASE_SHA="$HEAD_SHA"
+            echo "INFO: resuming unpublished tag $TAG_NAME at $HEAD_SHA (skip bump, re-verify, dispatch)."
           fi
 
+          if [ "$MODE" != resume ] && [ -n "$(git ls-remote --tags origin "refs/tags/$NEW_TAG")" ]; then
+            if gh release view "$NEW_TAG" >/dev/null 2>&1; then
+              echo "ERROR: tag $NEW_TAG already exists and is published; refusing to republish." >&2
+              exit 1
+            fi
+            git fetch origin "refs/tags/$NEW_TAG:refs/tags/$NEW_TAG"
+            CAND_SHA=$(git rev-list -n1 "$NEW_TAG")
+            if ! git merge-base --is-ancestor "$CAND_SHA" origin/main; then
+              echo "ERROR: unpublished remote tag $NEW_TAG is not on main; ambiguous state, refusing to guess." >&2
+              exit 1
+            fi
+            CAND_VER=$(git show "$CAND_SHA:version.properties" | sed -n 's/^versionName=//p' | tr -d '\r')
+            CAND_CODE=$(git show "$CAND_SHA:version.properties" | sed -n 's/^versionCode=//p' | tr -d '\r')
+            if [ "$CAND_VER" != "$VERSION" ]; then
+              echo "ERROR: remote tag $NEW_TAG but version.properties at its commit is $CAND_VER; ambiguous state, refusing to guess." >&2
+              exit 1
+            fi
+            git checkout "$CAND_SHA"
+            MODE=resume
+            TAG_NAME="$NEW_TAG"
+            VERSION_CODE="$CAND_CODE"
+            RELEASE_SHA="$CAND_SHA"
+            echo "INFO: resuming unpublished remote tag $TAG_NAME at $CAND_SHA (skip bump, re-verify, dispatch)."
+          fi
+
+          if [ "$MODE" != resume ]; then
           if git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null; then
             echo "ERROR: tag $NEW_TAG already exists; refusing to move it." >&2
             exit 1
@@ -108,16 +156,21 @@ jobs:
 
           RELEASE_SHA=$(git rev-parse HEAD)
 
-          if [ -f "metadata/in.rahulja.vision202020.yml" ]; then
-            python3 scripts/update_fdroid_metadata.py "$VERSION" "$VERSION_CODE" "$RELEASE_SHA"
-            git add metadata/in.rahulja.vision202020.yml
-            git commit -m "chore(fdroid): pin recipe to $RELEASE_SHA [skip ci]" || true
+          if [ ! -f "metadata/in.rahulja.vision202020.yml" ]; then
+            echo "ERROR: metadata/in.rahulja.vision202020.yml missing; refusing to release without an F-Droid recipe pin." >&2
+            exit 1
+          fi
+          python3 scripts/update_fdroid_metadata.py "$VERSION" "$VERSION_CODE" "$RELEASE_SHA"
+          git add metadata/in.rahulja.vision202020.yml
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(fdroid): pin recipe to $RELEASE_SHA [skip ci]"
           fi
 
           # Tag locally only; nothing is pushed until the verified build passes.
           TAG_SHA=$(git rev-parse HEAD)
           git tag -a "$NEW_TAG" -m "Release $NEW_TAG" "$TAG_SHA"
           TAG_NAME="$NEW_TAG"
+          fi
 
           case "$VERSION_CODE" in
             ''|*[!0-9]*) echo "ERROR: invalid versionCode: $VERSION_CODE" >&2; exit 1 ;;
@@ -129,6 +182,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "release_sha=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -199,10 +253,15 @@ jobs:
             exit 1
           fi
 
+      - name: Generate SBOM
+        run: ./gradlew cyclonedxBom
+
       # Pushes made with GITHUB_TOKEN do not trigger new workflow runs
       # (GitHub anti-recursion), so the tag push below starts no build on
       # its own; the explicit dispatch after it is the only tag trigger.
+      # In resume mode the atomic push already happened in an earlier run.
       - name: Push Release Commits and Tag
+        if: steps.versioning.outputs.mode != 'resume'
         env:
           TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
         run: |
@@ -213,13 +272,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
-        run: gh workflow run release.yml --ref "$TAG_NAME" -f bump=patch
+        run: |
+          set -e
+          for attempt in 1 2 3; do
+            if gh workflow run release.yml --ref "$TAG_NAME" -f bump=patch; then
+              exit 0
+            fi
+            echo "ERROR: dispatch attempt $attempt failed; retrying." >&2
+            sleep $((attempt * 5))
+          done
+          echo "ERROR: dispatch failed after 3 attempts for $TAG_NAME; rerun prepare to resume." >&2
+          exit 1
 
   build-and-release:
     name: Build & Publish Release APKs
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -230,6 +302,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve Version and Tag
         id: versioning
@@ -237,7 +310,36 @@ jobs:
           set -euo pipefail
 
           TAG_NAME="${GITHUB_REF#refs/tags/}"
+          if ! [[ "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "ERROR: tag $TAG_NAME is not a valid release tag (want vMAJOR.MINOR.PATCH[-suffix])." >&2
+            exit 1
+          fi
           VERSION="${TAG_NAME#v}"
+
+          # Tag-move guard: checked-out HEAD must be the commit the tag
+          # resolves to now, and the commit this run was dispatched at.
+          # Residual race: a tag moved after this check but before the
+          # final undraft cannot be caught here; the attestation-commit
+          # verification before publish and draft-until-verified below
+          # shrink that window to the undraft step itself.
+          EXPECTED_SHA=$(git rev-list -n1 "$TAG_NAME")
+          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$GITHUB_SHA" ]; then
+            echo "ERROR: HEAD $(git rev-parse HEAD) != tag $TAG_NAME commit $EXPECTED_SHA (run sha $GITHUB_SHA); tag may have moved, refusing." >&2
+            exit 1
+          fi
+
+          # Only tags on main may publish.
+          if git show-ref --verify -q refs/remotes/origin/main; then
+            MAIN_REF=refs/remotes/origin/main
+          else
+            git fetch --no-tags origin main
+            MAIN_REF=FETCH_HEAD
+          fi
+          if ! git merge-base --is-ancestor HEAD "$MAIN_REF"; then
+            echo "ERROR: tag $TAG_NAME commit is not on main; refusing to publish a non-main tag." >&2
+            exit 1
+          fi
+
           RELEASE_SHA=$(git rev-parse HEAD)
 
           FILE_VER=$(sed -n 's/^versionName=//p' version.properties | tr -d '\r')
@@ -254,8 +356,51 @@ jobs:
           VERSION_CODE="$PINNED_CODE"
 
           case "$VERSION_CODE" in
-            ''|*[!0-9]*) echo "ERROR: invalid versionCode: $VERSION_CODE" >&2; exit 1 ;;
+            ''|*[!0-9]*|0) echo "ERROR: invalid versionCode: $VERSION_CODE" >&2; exit 1 ;;
           esac
+
+          # Monotonic: versionCode must exceed the previous reachable tag.
+          PREV_TAG=$(git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" "${TAG_NAME}^" 2>/dev/null || echo "")
+          if [ -n "$PREV_TAG" ]; then
+            PREV_CODE=$(git show "$PREV_TAG:version.properties" 2>/dev/null | sed -n 's/^versionCode=//p' | tr -d '\r' || echo "")
+            case "$PREV_CODE" in
+              ''|*[!0-9]*) ;;
+              *)
+                if [ "$VERSION_CODE" -le "$PREV_CODE" ]; then
+                  echo "ERROR: versionCode $VERSION_CODE not greater than previous release $PREV_TAG ($PREV_CODE)." >&2
+                  exit 1
+                fi
+                ;;
+            esac
+          fi
+
+          # F-Droid recipe pin at this tag must describe this release. Its
+          # recorded commit is an ancestor of HEAD: prepare pins the bump
+          # commit and the tag sits on the recipe commit after it, so exact
+          # equality with HEAD is impossible. Pinned tree must carry the
+          # same versionName/versionCode as this tag.
+          RECIPE=metadata/in.rahulja.vision202020.yml
+          if [ ! -f "$RECIPE" ]; then
+            echo "ERROR: $RECIPE missing at tag $TAG_NAME; refusing to publish." >&2
+            exit 1
+          fi
+          RECIPE_COMMIT=$(sed -n 's/^    commit: //p' "$RECIPE" | head -1)
+          RECIPE_VERSION=$(sed -n 's/^  - versionName: //p' "$RECIPE" | head -1)
+          RECIPE_CODE=$(sed -n 's/^    versionCode: //p' "$RECIPE" | head -1)
+          if [ -z "$RECIPE_COMMIT" ] || ! git merge-base --is-ancestor "$RECIPE_COMMIT" HEAD; then
+            echo "ERROR: F-Droid recipe pin $RECIPE_COMMIT is not an ancestor of $TAG_NAME." >&2
+            exit 1
+          fi
+          if [ "$RECIPE_VERSION" != "$VERSION" ] || [ "$RECIPE_CODE" != "$VERSION_CODE" ]; then
+            echo "ERROR: F-Droid recipe version $RECIPE_VERSION/$RECIPE_CODE != tag $VERSION/$VERSION_CODE." >&2
+            exit 1
+          fi
+          PIN_FILE_VER=$(git show "$RECIPE_COMMIT:version.properties" | sed -n 's/^versionName=//p' | tr -d '\r')
+          PIN_FILE_CODE=$(git show "$RECIPE_COMMIT:version.properties" | sed -n 's/^versionCode=//p' | tr -d '\r')
+          if [ "$PIN_FILE_VER" != "$VERSION" ] || [ "$PIN_FILE_CODE" != "$VERSION_CODE" ]; then
+            echo "ERROR: version.properties at recipe pin $RECIPE_COMMIT is $PIN_FILE_VER/$PIN_FILE_CODE, want $VERSION/$VERSION_CODE." >&2
+            exit 1
+          fi
 
           echo "ORG_GRADLE_PROJECT_versionName=$VERSION" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_versionCode=$VERSION_CODE" >> "$GITHUB_ENV"
@@ -263,6 +408,17 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "release_sha=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+          echo "expected_sha=$EXPECTED_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Fail If Release Already Exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "ERROR: release for $TAG_NAME already exists; refusing to publish a second release for this tag." >&2
+            exit 1
+          fi
 
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -382,12 +538,32 @@ jobs:
             | base64 -d \
             | jq -c . > "${BASE}.intoto.jsonl"
 
-      - name: Publish GitHub Release
+      - name: Verify Attestation Commit Matches Tag
+        env:
+          VERSION: ${{ steps.versioning.outputs.version }}
+          EXPECTED_SHA: ${{ steps.versioning.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          INTOTO="artifacts/in.rahulja.vision202020-v${VERSION}-release.apk.intoto.jsonl"
+          PREDICATE_SHA=$(jq -r '[.. | objects | select(has("gitCommit")) | .gitCommit] | .[0] // empty' "$INTOTO")
+          if [ -z "$PREDICATE_SHA" ]; then
+            PREDICATE_SHA=$(jq -r '[.predicate.buildDefinition.resolvedDependencies[]? | select(.digest.sha1 != null) | .digest.sha1] | .[0] // empty' "$INTOTO")
+          fi
+          if [ -z "$PREDICATE_SHA" ]; then
+            echo "ERROR: could not extract predicate gitCommit from $INTOTO." >&2
+            exit 1
+          fi
+          if [ "$PREDICATE_SHA" != "$EXPECTED_SHA" ]; then
+            echo "ERROR: attestation gitCommit $PREDICATE_SHA != tag commit $EXPECTED_SHA; refusing to publish." >&2
+            exit 1
+          fi
+
+      - name: Create Draft GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           tag_name: ${{ steps.versioning.outputs.tag_name }}
           name: Vision 20-20-20 ${{ steps.versioning.outputs.tag_name }}
-          draft: false
+          draft: true
           prerelease: ${{ contains(steps.versioning.outputs.tag_name, '-') }}
           generate_release_notes: true
           files: |
@@ -396,3 +572,30 @@ jobs:
             artifacts/*-bom.json
             artifacts/*.sigstore.json
             artifacts/*.intoto.jsonl
+
+      - name: Verify Release Assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
+          VERSION: ${{ steps.versioning.outputs.version }}
+        run: |
+          set -euo pipefail
+          ASSETS=$(gh release view "$TAG_NAME" --json assets --jq '.assets[].name')
+          for expected in \
+            "in.rahulja.vision202020-v${VERSION}-release.apk" \
+            "in.rahulja.vision202020-v${VERSION}-release.apk.sha256" \
+            "in.rahulja.vision202020-v${VERSION}-bom.json" \
+            "in.rahulja.vision202020-v${VERSION}-release.apk.sha256.sigstore.json" \
+            "in.rahulja.vision202020-v${VERSION}-release.apk.attestation.sigstore.json" \
+            "in.rahulja.vision202020-v${VERSION}-release.apk.intoto.jsonl"; do
+            if ! printf '%s\n' "$ASSETS" | grep -qx "$expected"; then
+              echo "ERROR: release asset $expected missing after draft upload; leaving release as draft." >&2
+              exit 1
+            fi
+          done
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
+        run: gh release edit "$TAG_NAME" --draft=false

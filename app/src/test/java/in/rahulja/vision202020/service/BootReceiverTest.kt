@@ -85,6 +85,7 @@ class BootReceiverTest {
         deliver(Intent.ACTION_MY_PACKAGE_REPLACED)
 
         assertNull(shadowOf(context as Application).peekNextStartedService())
+        assertNull("package replaced must clear the snapshot first", runBlocking { store.load(currentBootCount = 1, nowElapsedMs = 0L) })
     }
 
     @Test
@@ -100,6 +101,12 @@ class BootReceiverTest {
         // On MY_PACKAGE_REPLACED (app update, not reboot), we don't restore the old session.
         // We start fresh with ACTION_START if startOnBoot is enabled.
         assertEquals(VisionTimerService.ACTION_START, started.action)
+        assertNull(
+            "package replaced must clear the snapshot even when starting fresh",
+            runBlocking {
+                store.load(currentBootCount = 1, nowElapsedMs = 0L)
+            }
+        )
     }
 
     @Test

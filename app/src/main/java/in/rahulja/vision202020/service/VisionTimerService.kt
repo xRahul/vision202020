@@ -35,7 +35,7 @@ import `in`.rahulja.vision202020.domain.VisionTimerEngine
 import `in`.rahulja.vision202020.domain.sessionKey
 import `in`.rahulja.vision202020.overlay.OverlayManager
 import `in`.rahulja.vision202020.widget.VisionGlanceWidget
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class VisionTimerService : Service() {
 
@@ -87,6 +89,12 @@ class VisionTimerService : Service() {
     private var foregroundStarted = false
     private var explicitCommandReceived = false
     private var sessionStopped = false
+
+    /** Bumped only by START/STOP handling; deferred commands captured against an older epoch no-op. */
+    @Volatile private var commandEpoch = 0
+
+    /** True while [stopTimer]'s awaited lane clear is in flight; blocks a premature stopSelf. */
+    private var stopClearInFlight = false
 
     /** The break alert is posted once per break; the system chronometer does the counting. */
     private var breakAlertPosted = false
@@ -152,11 +160,12 @@ class VisionTimerService : Service() {
             runCatchingCancellable {
                 repo.preferencesFlow
                     .catch { exception ->
-                        if (exception is IOException) {
-                            Log.w(TAG, "Preferences read failed; keeping last known preferences", exception)
-                        } else {
-                            throw exception
-                        }
+                        if (exception is CancellationException) throw exception
+                        Log.w(TAG, "Preferences read failed; applying strict-safe preferences", exception)
+                        // Fail closed and frozen: strict-safe prefs replace last-known (a retained
+                        // strictMode=false would fail the gate/notification/overlay open), and the
+                        // collector then completes — no recollect/retry loop.
+                        emit(UserPreferences(strictMode = true))
                     }
                     .collect { prefs ->
                         val enforcementChanged = prefs.enforcementMode != currentPrefs.enforcementMode
@@ -164,7 +173,7 @@ class VisionTimerService : Service() {
                         engine.updatePreferences(prefs)
                         if (enforcementChanged) handleStateChange(engine.state.value)
                     }
-            }.onFailure { Log.w(TAG, "Preferences read failed; keeping last known preferences", it) }
+            }.onFailure { Log.w(TAG, "Preferences read failed; applying strict-safe preferences", it) }
         }
 
         serviceScope.launch {
@@ -215,15 +224,23 @@ class VisionTimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == null) {
-            // OS restarted a sticky service. restoreSessionIfNeeded() decides to resume or stop.
+            // OS restarted a sticky service: post foreground immediately (the startForeground
+            // contract does not wait for restore), then restoreSessionIfNeeded() decides to
+            // resume or stop under its read timeout.
+            if (!startForegroundServiceWithNotification()) return Service.START_NOT_STICKY
             return Service.START_STICKY
         }
         // Commands that act on the restored session set the flag themselves, once restore has finished.
-        // START and STOP are explicit and immediate: they supersede whatever restore would load.
+        // START and STOP are explicit and immediate: they supersede whatever restore would load,
+        // so they bump the command epoch — a command deferred behind restore under the old epoch
+        // must not apply to the session START/STOP creates or destroys.
         if (action == ACTION_START || action == ACTION_STOP) {
             explicitCommandReceived = true
+            commandEpoch++
         }
-        sessionStopped = false
+        // Only START revives a stopped session marker; other commands (e.g. a RESTORE after a
+        // STOP) must not clear it and resurrect a queued toggle.
+        if (action == ACTION_START) sessionStopped = false
         // Every path must post a foreground notification promptly (startForegroundService contract).
         if (!startForegroundServiceWithNotification()) return Service.START_NOT_STICKY
 
@@ -254,11 +271,12 @@ class VisionTimerService : Service() {
                 if (restoreJob?.isActive == true) {
                     // Prefs and the break itself are only known once restore finishes.
                     pendingToggles++
+                    val epochAtEnqueue = commandEpoch
                     serviceScope.launch {
                         try {
                             restoreJob?.join()
                             explicitCommandReceived = true
-                            if (!sessionStopped) completeBreakGated(fromBreakUi)
+                            if (epochAtEnqueue == commandEpoch && !sessionStopped) completeBreakGated(fromBreakUi)
                         } finally {
                             pendingToggles--
                             stopIfNoSession()
@@ -271,12 +289,14 @@ class VisionTimerService : Service() {
 
             ACTION_TOGGLE -> {
                 pendingToggles++
+                val epochAtEnqueue = commandEpoch
                 serviceScope.launch {
                     try {
                         restoreJob?.join()
                         explicitCommandReceived = true
-                        // A STOP queued behind this toggle wins; do not start a new session after it.
-                        if (!sessionStopped) resolveToggle()
+                        // A STOP (or START) queued behind this toggle wins by epoch; do not
+                        // start or pause a session that is not the one this toggle queued behind.
+                        if (epochAtEnqueue == commandEpoch && !sessionStopped) resolveToggle()
                     } finally {
                         pendingToggles--
                     }
@@ -287,7 +307,7 @@ class VisionTimerService : Service() {
         // Clear the flags first so a command arriving before destruction starts foreground cleanly.
         // RESTORE and TOGGLE are exempt: the engine is still Idle while the restore coroutine reads the store.
         // A COMPLETE_BREAK waiting on restore is exempt too.
-        val deferred = action == ACTION_RESTORE || action == ACTION_TOGGLE || pendingToggles > 0
+        val deferred = action == ACTION_RESTORE || action == ACTION_TOGGLE || action == ACTION_STOP || pendingToggles > 0
         if (!deferred && stopIfNoSession()) {
             // The command skipped restore, so drop the saved session it would have resumed.
             applicationScope.launch(SessionWriteLane.dispatcher) { runCatchingCancellable { sessionStore.clear() } }
@@ -303,11 +323,12 @@ class VisionTimerService : Service() {
         }
         // Counts as a waiting command so a "nothing to resume" restore does not stop the service under it.
         pendingToggles++
+        val epochAtEnqueue = commandEpoch
         serviceScope.launch {
             try {
                 restoreJob?.join()
                 explicitCommandReceived = true
-                if (!sessionStopped) block()
+                if (epochAtEnqueue == commandEpoch && !sessionStopped) block()
             } finally {
                 pendingToggles--
                 stopIfNoSession()
@@ -325,6 +346,8 @@ class VisionTimerService : Service() {
     private fun stopIfNoSession(): Boolean {
         // Don't stop while restore is still deciding — it may load a valid session.
         if (restoreJob?.isActive == true) return false
+        // Don't stop while stopTimer's awaited clear is in flight — its coroutine owns stopSelf.
+        if (stopClearInFlight) return false
         if (pendingToggles > 0 || engine.isSessionActive || engine.state.value !is TimerStatus.Idle) return false
         sessionStopped = true
         foregroundStarted = false
@@ -363,6 +386,7 @@ class VisionTimerService : Service() {
 
     private fun startTimer() {
         sessionStopped = false
+        stopClearInFlight = false
         engine.start()
         syncInteractiveState()
         startTickerIfRunning()
@@ -370,6 +394,7 @@ class VisionTimerService : Service() {
     }
 
     private fun stopTimer() {
+        val epochAtStop = commandEpoch
         sessionStopped = true
         stopTicker()
         engine.stop()
@@ -382,10 +407,22 @@ class VisionTimerService : Service() {
         notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
         notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
         foregroundStarted = false
-        applicationScope.launch(SessionWriteLane.dispatcher) { runCatchingCancellable { sessionStore.clear() } }
         updateWidget(force = true)
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // Await the lane clear (bounded) before stopSelf, so process death in between cannot
+        // resurrect the just-stopped session from the snapshot.
+        // Residual window: death before the clear lands (or the timeout fires) still resurrects it.
+        stopClearInFlight = true
+        serviceScope.launch {
+            withTimeoutOrNull(STOP_CLEAR_TIMEOUT_MS) {
+                withContext(SessionWriteLane.dispatcher) { runCatchingCancellable { sessionStore.clear() } }
+            }
+            // A newer START/STOP owns the service now; its stop (if any) clears the flag and stops.
+            if (epochAtStop != commandEpoch) return@launch
+            stopClearInFlight = false
+            timerStateMutator.updateStatus(TimerStatus.Idle)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     @SuppressLint("InlinedApi") // SPECIAL_USE is masked to a safe value by ServiceCompat below API 34.
@@ -431,8 +468,12 @@ class VisionTimerService : Service() {
         tickerJob = null
     }
 
-    /** Start the ticker only when a live countdown needs it. */
+    /** Start the ticker only when a live countdown needs it. Never tick while the screen is off. */
     private fun startTickerIfRunning() {
+        if (engine.screenOffAtMs != 0L) {
+            stopTicker()
+            return
+        }
         when (val status = engine.state.value) {
             is TimerStatus.Working -> if (!status.isScreenPaused) startTicker() else stopTicker()
             is TimerStatus.RestBreak, is TimerStatus.Snoozed -> startTicker()
@@ -464,13 +505,28 @@ class VisionTimerService : Service() {
 
     private fun restoreSessionIfNeeded() {
         restoreJob = serviceScope.launch {
-            beforeRestoreLoad?.invoke()
-            val snapshot = runCatchingCancellable { sessionStore.load(currentBootCount()) }.getOrNull()
-            if (explicitCommandReceived) return@launch
-            beforeRestorePreferences?.invoke()
-            val prefsResult = runCatchingCancellable { PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first() }
-            val prefs = prefsResult.getOrNull()
-            if (explicitCommandReceived) return@launch
+            // Bound both reads: a hung DataStore must not keep a sticky-restarted service
+            // (already foreground) alive forever. Null + no explicit command = timeout.
+            val loaded = withTimeoutOrNull(RESTORE_TIMEOUT_MS) {
+                beforeRestoreLoad?.invoke()
+                val snapshot = runCatchingCancellable { sessionStore.load(currentBootCount()) }.getOrNull()
+                if (explicitCommandReceived) return@withTimeoutOrNull null
+                beforeRestorePreferences?.invoke()
+                val prefs = runCatchingCancellable {
+                    PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first()
+                }.getOrNull()
+                if (explicitCommandReceived) return@withTimeoutOrNull null
+                snapshot to prefs
+            }
+            if (loaded == null) {
+                if (explicitCommandReceived) return@launch
+                sessionStopped = true
+                foregroundStarted = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return@launch
+            }
+            val (snapshot, prefs) = loaded
             if (snapshot == null || !snapshot.isResumable) {
                 // A toggle waiting on this restore will start a fresh session; keep the service alive for it.
                 if (pendingToggles > 0) return@launch
@@ -518,6 +574,9 @@ class VisionTimerService : Service() {
 
         when (status) {
             is TimerStatus.RestBreak -> {
+                // A break entered from a paused Working has no ticker running; start it here
+                // (guarded against screen-off) or the break would freeze forever.
+                if (tickerJob?.isActive != true) startTickerIfRunning()
                 if (previousStatus !is TimerStatus.RestBreak) {
                     soundAlertHelper.playBreakStarted(
                         currentPrefs.soundEnabled,
@@ -535,7 +594,7 @@ class VisionTimerService : Service() {
                         strictMode = currentPrefs.strictMode,
                         snoozeMinutes = currentPrefs.snoozeMinutes,
                         appTheme = currentPrefs.appTheme,
-                        onSkip = { engine.completeBreak() },
+                        onSkip = { if (!sessionStopped) completeBreakGated(fromBreakUi = true) },
                         onSnooze = { engine.snooze(currentPrefs.snoozeMinutes * 60) }
                     )
                 } else if (overlayManager.isShowing) {
@@ -575,7 +634,7 @@ class VisionTimerService : Service() {
                 breakAlertPosted = false
                 overlayManager.dismissOverlay()
                 notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
-                if (tickerJob?.isActive != true) startTicker()
+                if (tickerJob?.isActive != true) startTickerIfRunning()
             }
 
             is TimerStatus.Idle -> {
@@ -648,6 +707,9 @@ class VisionTimerService : Service() {
         private const val TAG = "VisionTimerService"
 
         const val WIDGET_UPDATE_INTERVAL_MS = 5000L
+
+        private const val RESTORE_TIMEOUT_MS = 4_000L
+        private const val STOP_CLEAR_TIMEOUT_MS = 2_000L
 
         @Volatile private var activeInstance: VisionTimerService? = null
 

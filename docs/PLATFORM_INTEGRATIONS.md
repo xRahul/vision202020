@@ -11,12 +11,12 @@
 
 | # | Surface | Type | Entry Point | Key Permission | Fallback |
 |---|---------|------|-------------|----------------|----------|
-| 1 | Quick Settings Tile | System UI | `TileService` | `BIND_QUICK_SETTINGS_TILE` | App shortcut |
-| 2 | Glance Widget | AppWidget | `GlanceAppWidgetReceiver` | `BIND_APPWIDGET` | MainActivity |
-| 3 | Overlay | SYSTEM_ALERT_WINDOW | `OverlayService` | `SYSTEM_ALERT_WINDOW` | Full-screen Activity |
-| 4 | Notifications | NotificationManager | `NotificationService` | `POST_NOTIFICATIONS` | In-app toast/snackbar |
+| 1 | Quick Settings Tile | System UI | `VisionTileService` | `BIND_QUICK_SETTINGS_TILE` | MainActivity (when toggle start is denied) |
+| 2 | Glance Widget | AppWidget | `VisionWidgetReceiver` | `BIND_APPWIDGET` | MainActivity (title-row tap, large size only) |
+| 3 | Overlay | SYSTEM_ALERT_WINDOW | `OverlayManager` (owned by `VisionTimerService`) | `SYSTEM_ALERT_WINDOW` | Break notification (full-screen intent) |
+| 4 | Notifications | NotificationManager | `NotificationHelper` | `POST_NOTIFICATIONS` | — |
 | 5 | Boot & Background | BroadcastReceiver + Service | `BootReceiver` → `VisionTimerService` | `RECEIVE_BOOT_COMPLETED` | Manual start |
-| 6 | Battery Optimization | Settings Intent | `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | User-initiated |
+| 6 | Battery Optimization | Settings Intent | `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` | — (no permission; settings intent) | User-initiated |
 
 ---
 
@@ -26,12 +26,12 @@
 
 | Attribute | Specification |
 |-----------|---------------|
-| **Service Class** | `QuickSettingsTileService` extending `TileService` |
-| **Icon** | `ic_tile_active` (ACTIVE) / `ic_tile_inactive` (INACTIVE) — vector, 24×24 dp, tintable |
-| **Label** | "Vision 20-20-20" (string resource `tile_label`) |
-| **States** | `STATE_ACTIVE` (timer running), `STATE_INACTIVE` (idle), `STATE_UNAVAILABLE` (permission denied) |
-| **Tap Action** | Broadcast `ACTION_TOGGLE_TIMER` via `TileService#onClick()` |
-| **Long Press** | Launch `MainActivity` via `TileService#onStartListening()` pending intent |
+| **Service Class** | `VisionTileService` extending `TileService` |
+| **Icon** | Single icon `@drawable/ic_stat_vision` for both states |
+| **Label** | "Vision 20-20-20" (string resource `tile_name`) |
+| **States** | `STATE_ACTIVE` / `STATE_INACTIVE` only (no `STATE_UNAVAILABLE`) |
+| **Tap Action** | Direct call `VisionTimerService.toggle(context)` from `onClick()` (no broadcast action) |
+| **Long Press** | No long-press handling in code (`onStartListening()` only collects `timerStatus` + strict-mode pref) |
 | **Update Frequency** | Push on state change: the tile collects `VisionTimerService.timerStatus` while listening and calls `Tile#updateTile()`; no periodic refresh |
 | **State Source** | `VisionTimerService.timerStatus` StateFlow collected directly by `VisionTileService` |
 
@@ -39,8 +39,6 @@
 
 ```
 INACTIVE ──tap──▶ ACTIVE ──tap──▶ INACTIVE
-  ▲                                    │
-  └────── long press ──────────────────┘ (opens app)
 ```
 
 ---
@@ -49,21 +47,21 @@ INACTIVE ──tap──▶ ACTIVE ──tap──▶ INACTIVE
 
 | Attribute | Specification |
 |-----------|---------------|
-| **Receiver** | `VisionGlanceWidgetReceiver` extending `GlanceAppWidgetReceiver` |
-| **Sizes** | `Small` (2×2 cells), `Large` (4×2 cells) |
-| **Small Layout** | Circular progress (timer), label "Next break in", time remaining, primary button "Start" |
-| **Large Layout** | Small layout + session count, streak, secondary button "Skip" |
-| **State Source** | `VisionTimerService.timerState` (StateFlow) → `GlanceAppWidget.update()` via `glanceWidgetUpdate()` coroutine |
-| **Button Logic** | `if (strictMode && isBreakDue) → startActivity(BreakActivity) else → sendBroadcast(ACTION_TOGGLE_TIMER)` |
-| **Update Throttling** | State-driven: the foreground service calls Glance `updateAll` on state change (rate-limited in the service); no periodic refresh |
-| **Deep Link** | Tap widget body → `MainActivity`; buttons → broadcast intents |
+| **Receiver** | `VisionWidgetReceiver` extending `GlanceAppWidgetReceiver` |
+| **Sizes** | `SMALL` 110×70 dp, `LARGE` 180×110 dp (`vision_widget_info.xml`: min 140×70 dp, target 2×1 cell) |
+| **Small Layout** | Optional title row only when height ≥ large (so absent here) + status text + ONE action button (no circular progress) |
+| **Large Layout** | Optional title row + status text + ONE action button (no session count/streak/secondary Skip) |
+| **State Source** | `VisionTimerService.timerStatus`, sampled at `WIDGET_UPDATE_INTERVAL_MS` (5 s); service calls Glance `updateAll` (throttled) |
+| **Button Logic** | `if (strictMode && status is RestBreak) → actionStartActivity(BreakLauncher.intent) else → actionRunCallback<WidgetToggleActionCallback>()` → `VisionTimerService.toggle()` |
+| **Update Throttling** | State-driven: the foreground service calls Glance `updateAll` on state change (5 s throttle in the service); no periodic refresh |
+| **Deep Link** | Only the title row (large size, when shown) is clickable → `MainActivity`; button uses the callback above; widget body itself is not clickable |
 
 **Size Variants**
 
-| Size | Cells | Max Content | Min API |
-|------|-------|-------------|---------|
-| Small | 2×2 | Timer + 1 button | 23 |
-| Large | 4×2 | Timer + stats + 2 buttons | 24 |
+| Size | Dimensions | Max Content | Min API |
+|------|------------|-------------|---------|
+| Small | 110×70 dp | Status text + 1 button | 26 (app minSdk) |
+| Large | 180×110 dp | Title row (if it fits) + status text + 1 button | 26 (app minSdk) |
 
 ---
 
@@ -71,24 +69,24 @@ INACTIVE ──tap──▶ ACTIVE ──tap──▶ INACTIVE
 
 | Attribute | Specification |
 |-----------|---------------|
-| **Service** | `OverlayService` extending `Service` |
-| **Window Type** | `TYPE_APPLICATION_OVERLAY` (API 26+) / `TYPE_PHONE` (fallback) |
-| **Flags** | `FLAG_NOT_FOCUSABLE \| FLAG_NOT_TOUCH_MODAL \| FLAG_LAYOUT_IN_SCREEN \| FLAG_WATCH_OUTSIDE_TOUCH` |
-| **Layout** | `ComposeView` with `CompositionLocalProvider(LocalLifecycleOwner provides serviceLifecycleOwner)` |
-| **LifecycleOwner** | Custom `ServiceLifecycleOwner` implementing `LifecycleOwner`, `ViewModelStoreOwner`, `SavedStateRegistryOwner` |
-| **Config Changes** | `onConfigurationChanged()` → recompose via `ComposeView.recompose()`; handle density/font scale |
-| **Permission Gate** | `Settings.canDrawOverlays(this)` checked in `onCreate()`; if false → stopSelf(), show rationale dialog via `MainActivity` |
-| **Dismiss** | Swipe down gesture (handled in Compose), or `ACTION_DISMISS_OVERLAY` broadcast |
-| **Z-Order** | Below keyguard, above apps; respects `SYSTEM_ALERT_WINDOW` ranking |
+| **Service** | Plain class `OverlayManager` owned by `VisionTimerService` (not a `Service`) |
+| **Window Type** | Always `TYPE_APPLICATION_OVERLAY` (no `TYPE_PHONE` fallback) |
+| **Flags** | `FLAG_LAYOUT_IN_SCREEN \| FLAG_KEEP_SCREEN_ON` |
+| **Layout** | `ComposeView` with `OverlayLifecycleOwner` |
+| **LifecycleOwner** | Custom `OverlayLifecycleOwner` implementing `LifecycleOwner` + `SavedStateRegistryOwner` |
+| **Config Changes** | `onConfigurationChanged()` → `windowManager.updateViewLayout(view, view.layoutParams)` (no `recompose()` call); on failure the stale overlay is dismissed |
+| **Permission Gate** | `Settings.canDrawOverlays(context)`; if false → silent return from `showBreakOverlay()`; the service falls back to the break notification (`VisionTimerService` break handling) |
+| **Dismiss** | `dismissOverlay()` when the break completes/snoozes or the overlay becomes invalid; no swipe-down gesture and no `ACTION_DISMISS_OVERLAY` broadcast in code |
+| **Z-Order** | Not shown while the keyguard is locked (break notification delivers the break instead); otherwise above apps via `TYPE_APPLICATION_OVERLAY` |
 
 **Overlay Lifecycle**
 
 ```
-onCreate → check permission → inflate ComposeView → addView(WindowManager)
+showBreakOverlay → check permission (silent return if denied) → inflate ComposeView → addView(WindowManager)
          ↓
-onConfigurationChanged → recompose
+updateCountdown(remainingSeconds) on tick; onConfigurationChanged → updateViewLayout
          ↓
-onDestroy → removeView → cleanup ViewModelStore
+dismissOverlay → removeView → cleanup
 ```
 
 ---
@@ -97,8 +95,8 @@ onDestroy → removeView → cleanup ViewModelStore
 
 | Channel | ID | Importance | Behavior | Actions |
 |---------|----|------------|----------|---------|
-| **Timer** | `channel_timer` | `LOW` (min) | Ongoing, `setOngoing(true)`, `setOnlyAlertOnce(true)`, progress bar | Pause (→ `ACTION_PAUSE`), Skip (→ `ACTION_SKIP`), Open App |
-| **Break** | `channel_break` | `HIGH` (max) | Full-screen intent (`BreakActivity`), `setFullScreenIntent()`, `setCategory(CATEGORY_ALARM)`, chronometer | Start Break (→ `BreakActivity`), Snooze 5m (→ `ACTION_SNOOZE`), Dismiss |
+| **Timer** | `channel_vision_timer` | `LOW` (min) | Ongoing while session active (incl. `RestBreak`), `setOngoing(true)`/`setOnlyAlertOnce(true)`, progress bar | Working: Pause or Resume (paused) + Take Break (→ `ACTION_TRIGGER_BREAK`) + Reset + Stop. RestBreak (timer notification): Looked Away (non-strict only, → `ACTION_COMPLETE_BREAK`) + Snooze + Stop (non-strict only). Snoozed: Take Break + Stop. Idle: Start. Content tap → `MainActivity` |
+| **Break** | `channel_vision_break_v2` | `HIGH` (max) | Full-screen intent (`BreakActivity`), `setFullScreenIntent()`, `setCategory(CATEGORY_ALARM)`, chronometer | Looked Away (non-strict only, → `ACTION_COMPLETE_BREAK`) + Snooze (→ `ACTION_SNOOZE`); no Start/Dismiss action. Snooze label uses the `snoozeMinutes` pref |
 
 **Break Alert Specifics**
 
@@ -106,19 +104,19 @@ onDestroy → removeView → cleanup ViewModelStore
 |----------|-------|
 | `setWhen()` | `System.currentTimeMillis() + breakDuration` (future timestamp) |
 | `setUsesChronometer()` | `true` (counts down from `when`) |
-| `setShowWhen()` | `false` (chronometer replaces timestamp) |
+| `setShowWhen()` | `true` |
 | `setPriority()` | `PRIORITY_MAX` |
-| `setVisibility()` | `VISIBILITY_PUBLIC` |
+| `setVisibility()` | Not set (no `setVisibility` call in `NotificationHelper`) |
 | Full-screen Intent | `PendingIntent.getActivity(BreakActivity, FLAG_IMMUTABLE)` |
 
 **State-Driven Actions**
 
 | Timer State | Timer Notification Actions | Break Notification |
 |-------------|----------------------------|-------------------|
-| `IDLE` | Hidden | Hidden |
-| `RUNNING` | Pause, Skip | Hidden |
-| `BREAK_DUE` | Hidden | Start Break, Snooze, Dismiss |
-| `BREAK_ACTIVE` | Hidden | Dismiss (auto-clears on break end) |
+| `Idle` | Start action only (not ongoing) | Hidden |
+| `Working` | Pause (or Resume if paused), Take Break, Reset, Stop | Hidden |
+| `RestBreak` | Also posted: Looked Away (non-strict only), Snooze, Stop (non-strict only) | Looked Away (non-strict only), Snooze (posted only when overlay is not showing) |
+| `Snoozed` | Take Break, Stop | Hidden |
 
 ---
 
@@ -127,8 +125,8 @@ onDestroy → removeView → cleanup ViewModelStore
 | Component | Specification |
 |-----------|---------------|
 | **Receiver** | `BootReceiver` extending `BroadcastReceiver` |
-| **Intents** | `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `QUICKBOOT_POWERON` (OEM) |
-| **Action** | On `BOOT_COMPLETED`: clear the saved session on the write lane, then read prefs; if `prefs.startOnBoot` → `VisionTimerService.start(context)` (`ACTION_START`, fresh). On `MY_PACKAGE_REPLACED`: read prefs; if `startOnBoot` → start fresh (`ACTION_START`); the previous session is NOT restored |
+| **Intents** | `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` only (manifest + `BootReceiver` ignores all other actions) |
+| **Action** | On both actions: clear the saved session on the write lane FIRST, then read prefs; if `prefs.startOnBoot` → `VisionTimerService.start(context)` (`ACTION_START`, fresh). The previous session is NOT restored on either path |
 | **Service Action** | `ACTION_START` → the foreground service starts a fresh session (the boot/update path does not restore the previous snapshot) |
 | **Restart Policy** | `START_STICKY` service restart; no app-level AlarmManager or WorkManager scheduling; WorkManager is present only transitively via Glance. |
 | **Boot Count Use** | Snapshot scoping: the saved `bootCount` (`Settings.Global.BOOT_COUNT`, `-1` if unavailable) must match the current value on load, otherwise the snapshot is discarded |
@@ -141,6 +139,7 @@ BOOT_COMPLETED → BootReceiver.onReceive()
     → read prefs → if startOnBoot: VisionTimerService.start(ACTION_START, fresh)
 
 MY_PACKAGE_REPLACED → BootReceiver.onReceive()
+    → clear saved session on SessionWriteLane
     → read prefs → if startOnBoot: VisionTimerService.start(ACTION_START, fresh)
     → previous session is NOT restored
 ```
@@ -151,10 +150,10 @@ MY_PACKAGE_REPLACED → BootReceiver.onReceive()
 
 | Attribute | Specification |
 |-----------|---------------|
-| **Trigger** | First run, or after `MY_PACKAGE_REPLACED`, or user opens Settings screen |
-| **Check** | `PowerManager.isIgnoringBatteryOptimizations(packageName)` |
-| **Request** | `Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))` |
-| **Auto-Granted** | **No** — user must approve in system dialog |
+| **Trigger** | Main-screen battery card shown whenever not ignoring battery optimizations; also a battery card in Settings |
+| **Check** | `PowerManager.isIgnoringBatteryOptimizations(packageName)` (`PermissionState.kt`) |
+| **Request** | `Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)` — opens the system battery-optimization settings list; no package URI and no permission |
+| **Auto-Granted** | **No** — user must enable unrestricted battery use in system settings |
 | **Rationale UI** | In-app screen explaining: "Allows timer to run reliably in background" with "Open Settings" button |
 | **Fallback** | If denied: no fallback scheduling — the foreground-service timer continues; the user can allow unrestricted battery use in Settings |
 | **Doze/Standby** | The foreground service keeps the timer running; no exact-alarm wakeups are scheduled |
@@ -172,9 +171,12 @@ MY_PACKAGE_REPLACED → BootReceiver.onReceive()
 | `RECEIVE_BOOT_COMPLETED` | Normal | Boot Receiver | Manifest | No |
 | `FOREGROUND_SERVICE` | Normal | VisionTimerService | Manifest | No |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Normal | Timer foreground | Manifest (API 34+) | No |
-| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Normal (special) | Battery Opt | Runtime (Settings) | Yes |
-| `SCHEDULE_EXACT_ALARM` | Dangerous | Break alarms | Runtime (API 31+) | Yes |
-| `USE_EXACT_ALARM` | Normal | Break alarms | Manifest (API 33+) | No |
+| `USE_FULL_SCREEN_INTENT` | Normal | Break alert | Manifest | No |
+| `VIBRATE` | Normal | Break alert vibration (`SoundAlertHelper`) | Manifest | No |
+| `WAKE_LOCK` | Normal | Glance widget updates (transitive via WorkManager) — present in merged manifest; the app does not acquire wake locks directly | Merged manifest (dependency) | No |
+| `in.rahulja.vision202020.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Signature (app-internal) | Non-exported dynamic receivers — present in merged manifest | Merged manifest | No |
+| `REORDER_TASKS` | Normal | Transitive dependency permission in merged manifest — not declared in the app manifest and not used directly by app code | Merged manifest (dependency) | No |
+| — (no permission) | — | Battery settings intent `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` | Runtime (Settings card) | No (opens system settings list) |
 
 ---
 
@@ -182,12 +184,12 @@ MY_PACKAGE_REPLACED → BootReceiver.onReceive()
 
 | Integration | Primary | Fallback 1 | Fallback 2 | Degraded UX |
 |-------------|---------|------------|------------|-------------|
-| Quick Settings | TileService | App shortcut (long press launcher) | MainActivity | Manual toggle only |
-| Glance Widget | Glance + StateFlow | Static widget (last known) | App shortcut | No live timer |
-| Overlay | SYSTEM_ALERT_WINDOW | Full-screen Activity (break) | Notification full-screen | Break only via notification |
-| Notifications | Channels + actions | Basic notification (no actions) | In-app toast | No background alerts |
-| Boot Restore | BOOT_COMPLETED + Service (`START_STICKY`) | Manual start | — | Timer stops on reboot unless "Start automatically after reboot" is on |
-| Battery Opt | Ignore optimizations | Foreground service (no fallback scheduling) | User manual wake | Delayed breaks possible |
+| Quick Settings | `VisionTileService` | MainActivity (when toggle start is denied) | — | Manual toggle only in app |
+| Glance Widget | Glance + StateFlow | Static widget (last known) | Title-row tap → MainActivity (large size only) | No live timer |
+| Overlay | SYSTEM_ALERT_WINDOW | Break notification (full-screen intent) | Notification full-screen | Break only via notification |
+| Notifications | Channels + actions | Basic notification (no actions) | — (no in-app toast fallback in notification code) | No background alerts |
+| Boot / update | BOOT_COMPLETED clears snapshot; `startOnBoot` → fresh `ACTION_START` (`START_STICKY` service restart within the same boot resumes the saved session) | Manual start | — | Timer stops on reboot unless "Start automatically after reboot" is on |
+| Battery Opt | Ignore optimizations (settings intent) | Foreground service (no fallback scheduling) | System battery settings | Delayed breaks possible |
 
 ---
 
@@ -197,10 +199,10 @@ All broadcast intents, action strings, and data payloads are defined in **[API_C
 
 | Contract | Defined In |
 |----------|------------|
-| `ACTION_TOGGLE_TIMER`, `ACTION_PAUSE`, `ACTION_SKIP`, `ACTION_SNOOZE`, `ACTION_DISMISS_OVERLAY` | API_CONTRACTS.md §3.1 |
-| `TimerState` data class (StateFlow) | API_CONTRACTS.md §2.2 |
-| `VisionTimerService` commands (`ACTION_RESTORE`, `ACTION_START`, `ACTION_STOP`) | API_CONTRACTS.md §3.2 |
-| Notification action extras (`EXTRA_TIMER_ID`, `EXTRA_BREAK_TYPE`) | API_CONTRACTS.md §4.1 |
+| `ACTION_START`, `ACTION_PAUSE`, `ACTION_RESUME`, `ACTION_SNOOZE`, `ACTION_TRIGGER_BREAK`, `ACTION_COMPLETE_BREAK`, `ACTION_RESET`, `ACTION_STOP`, `ACTION_TOGGLE` (service intent actions; `ACTION_RESTORE` is a no-op on a live service) | API_CONTRACTS.md §1 |
+| `TimerStatus` sealed interface (StateFlow) | API_CONTRACTS.md §2 |
+| `VisionTimerService` commands (`ACTION_START`, `ACTION_STOP`, `ACTION_RESTORE`) | API_CONTRACTS.md §1 |
+| Notification action PendingIntents → service actions (`NotificationHelper`) | API_CONTRACTS.md §5 |
 
 ---
 
@@ -208,11 +210,11 @@ All broadcast intents, action strings, and data payloads are defined in **[API_C
 
 | Surface | Unit Test | Integration Test | Manual Verify |
 |---------|-----------|------------------|---------------|
-| Quick Settings | TileService state machine | Tile tap/long press → broadcast | Tile reflects service state |
+| Quick Settings | `VisionTileService` state mapping | Tile tap → `VisionTimerService.toggle()` | Tile reflects service state |
 | Glance Widget | GlanceAppWidget update logic | Widget resize, button clicks | Small/Large render, StateFlow sync |
-| Overlay | ServiceLifecycleOwner | Permission grant/deny, config change | Draw over apps, dismiss gesture |
+| Overlay | `OverlayLifecycleOwner` | Permission grant/deny, config change | Draw over apps, dismiss on break end/snooze |
 | Notifications | Channel creation, action intents | Full-screen intent launch | Chronometer countdown, priority |
-| Boot | BootReceiver logic | Reboot device, package replace | Service restores running timer |
+| Boot | BootReceiver logic | Reboot device, package replace | Fresh start only if `startOnBoot`; previous session is NOT restored |
 | Battery Opt | isIgnoring check | Settings dialog flow | Doze mode timer accuracy |
 
 ---

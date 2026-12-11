@@ -1,5 +1,6 @@
 """Structural tests for release.yml prepare/build split (stdlib only)."""
 
+import re
 import unittest
 from pathlib import Path
 
@@ -77,6 +78,72 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_single_attest_action(self) -> None:
         self.assertEqual(self.text.count("actions/attest-build-provenance@"), 1)
+
+    def test_all_actions_pinned_to_full_sha(self) -> None:
+        uses = re.findall(r"uses:\s*(\S+)", self.text)
+        self.assertGreater(len(uses), 0)
+        for ref in uses:
+            self.assertRegex(ref, r"@[0-9a-f]{40}$", f"unpinned action ref: {ref}")
+
+    def test_no_top_level_concurrency_job_level_per_ref(self) -> None:
+        head = self.text[: self.text.index("\njobs:")]
+        self.assertNotIn("concurrency:", head)
+        self.assertIn("release-prepare", self.prepare)
+        self.assertIn("release-${{ github.ref_name }}", self.build)
+        self.assertIn("cancel-in-progress: false", self.prepare)
+        self.assertIn("cancel-in-progress: false", self.build)
+
+    def test_prepare_main_branch_only(self) -> None:
+        self.assertIn("github.ref_name == 'main'", self.prepare)
+
+    def test_build_tag_format_and_ancestry(self) -> None:
+        self.assertIn(r"^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$", self.build)
+        self.assertIn("merge-base --is-ancestor", self.build)
+
+    def test_release_exists_guard_before_attest_and_publish(self) -> None:
+        guard = self.build.index("gh release view")
+        attest = self.build.index("actions/attest-build-provenance@")
+        publish = self.build.index("softprops/action-gh-release@")
+        self.assertLess(guard, attest, "release-exists guard must run before attest")
+        self.assertLess(guard, publish, "release-exists guard must run before publish")
+
+    def test_draft_publish_verify_assets_then_undraft(self) -> None:
+        self.assertIn("draft: true", self.build)
+        publish = self.build.index("softprops/action-gh-release@")
+        verify_assets = self.build.index("Verify Release Assets")
+        undraft = self.build.index("gh release edit")
+        self.assertLess(publish, verify_assets)
+        self.assertLess(verify_assets, undraft)
+        self.assertIn("--draft=false", self.build)
+
+    def test_tag_move_and_attestation_commit_checks(self) -> None:
+        self.assertIn("git rev-list -n1", self.build)
+        self.assertIn("gitCommit", self.build)
+        attest = self.build.index("actions/attest-build-provenance@")
+        verify = self.build.index("gitCommit")
+        publish = self.build.index("softprops/action-gh-release@")
+        self.assertLess(attest, verify, "attestation commit check must follow attest")
+        self.assertLess(verify, publish, "attestation commit check must precede publish")
+
+    def test_build_checkout_does_not_persist_credentials(self) -> None:
+        self.assertIn("persist-credentials: false", self.build)
+
+    def test_prepare_resume_mode_and_dispatch_retry(self) -> None:
+        self.assertIn("outputs.mode", self.prepare)
+        self.assertIn("gh release view", self.prepare)
+        self.assertIn("sleep", self.prepare)
+
+    def test_prepare_generates_sbom_before_push(self) -> None:
+        sbom = self.prepare.index("cyclonedxBom")
+        push = self.prepare.index("git push --atomic")
+        self.assertLess(sbom, push)
+
+    def test_fdroid_recipe_commit_not_masked_and_verified_in_build(self) -> None:
+        for line in self.prepare.splitlines():
+            if "chore(fdroid)" in line:
+                self.assertNotIn("|| true", line)
+        self.assertIn("git diff --cached --quiet", self.prepare)
+        self.assertIn("metadata/in.rahulja.vision202020.yml", self.build)
 
 
 if __name__ == "__main__":

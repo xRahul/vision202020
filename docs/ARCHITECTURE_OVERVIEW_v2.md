@@ -1,6 +1,6 @@
 # Architecture Overview
 ## Overview
-Vision 20-20-20 is an Android foreground-service–driven timer that enforces the 20-20-20 eye-health rule (every 20 minutes of screen work, look 20 feet away for 20 seconds). The system centers on a **pure-Kotlin deadline-based state machine** (`VisionTimerEngine`) that owns all timer logic, a **singleton StateFlow** (`VisionTimerStateHolder`) that bridges the foreground service to UI, tile, widget, and overlay, and a **foreground service** (`VisionTimerService`) that manages lifecycle, notifications, screen-state receiver, overlay break blocker, and external entry points.
+Vision 20-20-20 is an Android foreground-service–driven timer that enforces the 20-20-20 eye-health rule (every 20 minutes of screen work, look 20 feet away for 20 seconds). The system centers on a **deadline-based state machine** (`VisionTimerEngine`, using `android.os.SystemClock` via an injectable `timeProvider`) that owns all timer logic, a **`StateFlow` store** (`TimerStateStore`/`TimerStateStoreImpl`, exposed via the `VisionTimerService` companion) that bridges the foreground service to UI, tile, widget, and overlay, and a **foreground service** (`VisionTimerService`) that manages lifecycle, notifications, screen-state receiver, overlay break blocker, and external entry points.
 **Core invariant**: The foreground service is the single source of truth for timer state. All other components (Activity, Quick Settings tile, Glance widget, SYSTEM_ALERT_WINDOW overlay) are passive observers or action dispatchers — they never mutate timer state directly.
 ---
 ## System Context Diagram
@@ -21,7 +21,7 @@ VisionTimerService.handleIntent(ACTION_*)
 VisionTimerEngine.nextStatus(currentStatus, prefs, nowMs)
         │
         ▼
-VisionTimerStateHolder.setState(newStatus)
+TimerStateStore.updateStatus(newStatus)  (via VisionTimerService)
         │
         ├─► SessionStore.save(snapshot)        (persist)
         ├─► NotificationHelper.update()         (notify)
@@ -33,7 +33,7 @@ VisionTimerStateHolder.setState(newStatus)
 | Component | Thread | Notes |
 |-----------|--------|-------|
 | `VisionTimerEngine` | Caller's thread (pure function) | No internal state; no synchronization needed |
-| `VisionTimerStateHolder` | Main (StateFlow) | Single writer (service), many readers (UI/tile/widget/overlay) |
+| `TimerStateStore` | Main (StateFlow) | Single writer (service), many readers (UI/tile/widget/overlay) |
 | `VisionTimerService` | Main (service lifecycle) | All handlers run on main; `Handler(Looper.getMainLooper())` for delayed work |
 | `ScreenStateReceiver` | Main (broadcast) | Posts to service handler |
 | `SessionStore` / `PreferencesRepository` | IO dispatcher (DataStore) | Suspend functions; callers use `withContext(Dispatchers.IO)` |
@@ -41,7 +41,7 @@ VisionTimerStateHolder.setState(newStatus)
 | `BootReceiver` | Main (broadcast) | Starts service; minimal work |
 ---
 ## API Design Principles
-- **Single writer**: Only `VisionTimerService` mutates state via `VisionTimerStateHolder.setState()`.
+- **Single writer**: Only `VisionTimerService` mutates state, via `TimerStateStore`'s mutator (`updateStatus`).
 - **Passive observers**: UI, tile, widget, overlay subscribe to `StateFlow<TimerStatus>` — never call setters.
 - **Pure engine**: `VisionTimerEngine.nextStatus(inputs)` is a deterministic function; all side effects (persistence, notifications, overlay) happen *after* the state transition in the service.
 - **Intent-based actions**: External callers (tile, widget, notification, overlay, app) send intents to the service (`ACTION_START`, `ACTION_PAUSE`, etc.) — no direct method calls across process boundaries.
@@ -87,27 +87,28 @@ VisionTimerStateHolder.setState(newStatus)
 ## Data Storage Overview
 | Store | File | Scope | Contents | Retention |
 |-------|------|-------|----------|-----------|
-| **Preferences** | `vision_preferences.xml` (DataStore) | App-wide, survives backup/restore | All user settings (durations, modes, theme, sound, start-on-boot) | Indefinite |
-| **Session** | `vision_session.xml` (DataStore) | Per-boot | `SessionSnapshot`: status, bootCount, work/rest durations | Cleared on boot change or clock restart |
-| **Boot Count** | `boot_count` (SharedPreferences via `BootCount`) | Per-boot | Monotonically increasing integer, persisted at `BOOT_COMPLETED` | Indefinite |
+| **Preferences** | `vision_preferences` (DataStore, no `.xml` suffix, no SharedPreferences) | App-wide, survives backup/restore | All user settings (durations, modes, theme, sound, start-on-boot) | Indefinite |
+| **Session** | `vision_session` (DataStore, no `.xml` suffix) | Per-boot | `SessionSnapshot`: status, bootCount, work/rest durations | Cleared on boot change or clock restart |
+| **Boot Count** | `Settings.Global.BOOT_COUNT` read live via `BootCount.kt` (`-1` if unavailable); not persisted by the app and not written at `BOOT_COMPLETED` | Per-boot | System boot counter scoping the saved snapshot | System-managed |
 
-**Clock-restart detection** (SessionStore.load):
-- If `snapshot.bootCount != currentBootCount` → discard (different boot)
-- If `bootCount == -1` (legacy/unknown) AND (`deadline > now + 1h` OR `screenOffAtMs > now`) → discard (wall clock jumped or device rebooted without boot count)
+**Clock-restart detection** (SessionStore.load, exact bounds, no grace):
+- Current bootCount `-1` (unavailable) → `null` unconditionally: nothing ever restores, no heuristic fallback
+- If `snapshot.bootCount != currentBootCount` → discard (different boot; a saved `-1` mismatches any real count)
+- If `screenOffAtMs > now` → discard; running `Working` (`pauseReason == NONE` only — paused deadline is stale/unchecked) or `Snoozed` deadline `> now + totalSeconds` → discard; `RestBreak` start `> now` → discard. There is no `deadline > now + 1h` unknown-boot rule and no grace period
 **No Room/SQLite** — DataStore suffices for two small key-value records. No query, migration, or indexing needs.
 ---
 ## Degree of Constraint
 | Aspect | Fixed (Hard Constraint) | Flexible (Design Choice) |
 |--------|------------------------|--------------------------|
 | **Timer clock** | `SystemClock.elapsedRealtime()` only — monotonic, no wall-clock | — |
-| **Foreground service type** | `health` (required for ongoing timer on Android 14+) | — |
+| **Foreground service type** | `specialUse` (manifest `android:foregroundServiceType="specialUse"`; service started with `FOREGROUND_SERVICE_TYPE_SPECIAL_USE`) | — |
 | **State ownership** | Single writer: VisionTimerService | — |
 | **DataStore** | Two separate stores (prefs vs session) | — |
 | **Break enforcement** | Overlay requires `SYSTEM_ALERT_WINDOW` | EnforcementMode: NOTIFICATION_ONLY / BLOCKER_OVERLAY |
 | **Strict mode** | Hold-to-skip on break screen/overlay | Toggleable per user |
 | **QS Tile / Widget** | Observe StateFlow, dispatch toggle | Layout, sizes, strings |
 | **Notification channels** | Two channels (timer LOW, break HIGH) | Text, actions, icons |
-| **Theme** | Four modes (OLED_BLACK, DARK, LIGHT, SYSTEM) | Compose implementation |
+| **Theme** | Three modes (OLED_BLACK, DARK, LIGHT) — no SYSTEM mode | Compose implementation |
 | **Engine** | Pure function, deadline-based | Internal state representation |
 | **Testing** | Engine unit tests with fake clock | Integration test coverage |
 ---

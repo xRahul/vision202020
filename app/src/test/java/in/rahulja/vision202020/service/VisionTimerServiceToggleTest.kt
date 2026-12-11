@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
 import `in`.rahulja.vision202020.data.SessionStore
+import `in`.rahulja.vision202020.data.SessionWriteLane
 import `in`.rahulja.vision202020.data.dataStore
 import `in`.rahulja.vision202020.data.sessionDataStore
 import `in`.rahulja.vision202020.domain.PauseReason
@@ -18,6 +19,8 @@ import `in`.rahulja.vision202020.domain.VisionTimerEngine
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -295,5 +298,121 @@ class VisionTimerServiceToggleTest {
         activeController!!.withIntent(intent(VisionTimerService.ACTION_COMPLETE_BREAK)).startCommand(0, 2)
 
         assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working })
+    }
+
+    private fun saveRunningWorking() {
+        runBlocking {
+            store.save(
+                SessionSnapshot(
+                    status = TimerStatus.Working(
+                        remainingSeconds = 600,
+                        elapsedSeconds = 600,
+                        totalSeconds = 1200,
+                        pauseReason = PauseReason.NONE,
+                        deadlineTimestampMs = SystemClock.elapsedRealtime() + 600_000L
+                    ),
+                    isSessionActive = true,
+                    bootCount = 1,
+                    screenOffAtMs = 0L
+                )
+            )
+        }
+    }
+
+    @Test
+    fun queuedToggleThenStartDoesNotPauseNewSession() {
+        saveRunningWorking()
+        val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
+        val service = controller.get()
+        val gate = CompletableDeferred<Unit>()
+        service.beforeRestoreLoad = { gate.await() }
+        controller.create().startCommand(0, 1)
+        controller.withIntent(intent(VisionTimerService.ACTION_TOGGLE)).startCommand(0, 2)
+        controller.withIntent(intent(VisionTimerService.ACTION_START)).startCommand(0, 3)
+        gate.complete(Unit)
+        pumpFor(500)
+
+        val working = VisionTimerService.timerStatus.value as? TimerStatus.Working
+        assertTrue(
+            "queued toggle must not pause the START session, was $working",
+            working != null && working.pauseReason == PauseReason.NONE
+        )
+        assertTrue("START session is fresh, not the restored 600s cycle", working!!.remainingSeconds > 600)
+    }
+
+    @Test
+    fun queuedPauseThenStartDoesNotPauseNewSession() {
+        saveRunningWorking()
+        val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
+        val service = controller.get()
+        val gate = CompletableDeferred<Unit>()
+        service.beforeRestoreLoad = { gate.await() }
+        controller.create().startCommand(0, 1)
+        controller.withIntent(intent(VisionTimerService.ACTION_PAUSE)).startCommand(0, 2)
+        controller.withIntent(intent(VisionTimerService.ACTION_START)).startCommand(0, 3)
+        gate.complete(Unit)
+        pumpFor(500)
+
+        val working = VisionTimerService.timerStatus.value as? TimerStatus.Working
+        assertTrue(
+            "queued pause must not apply to the START session, was $working",
+            working != null && working.pauseReason == PauseReason.NONE
+        )
+        assertTrue("START session is fresh, not the restored 600s cycle", working!!.remainingSeconds > 600)
+        assertFalse(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test
+    fun stopThenInterveningRestoreQueuedToggleDoesNotStartSession() {
+        val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
+        val service = controller.get()
+        val gate = CompletableDeferred<Unit>()
+        service.beforeRestoreLoad = { gate.await() }
+        controller.create().startCommand(0, 1)
+        controller.withIntent(intent(VisionTimerService.ACTION_TOGGLE)).startCommand(0, 2)
+        controller.withIntent(intent(VisionTimerService.ACTION_STOP)).startCommand(0, 3)
+        controller.withIntent(intent(VisionTimerService.ACTION_RESTORE)).startCommand(0, 4)
+        gate.complete(Unit)
+        pumpFor(500)
+
+        assertTrue(
+            "toggle queued before STOP must not start after an intervening RESTORE",
+            VisionTimerService.timerStatus.value is TimerStatus.Idle
+        )
+    }
+
+    @Test
+    fun stopAwaitsLaneClearBeforeStopSelf() {
+        saveRunningWorking()
+        val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
+        val service = controller.get()
+        controller.create().startCommand(0, 1)
+        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working })
+
+        // Occupy the single session-write lane so the STOP clear cannot complete.
+        val laneStarted = CompletableDeferred<Unit>()
+        val laneGate = CompletableDeferred<Unit>()
+        val laneJob = CoroutineScope(SessionWriteLane.dispatcher).launch {
+            laneStarted.complete(Unit)
+            laneGate.await()
+        }
+        try {
+            runBlocking { laneStarted.await() }
+            controller.withIntent(intent(VisionTimerService.ACTION_STOP)).startCommand(0, 2)
+            // Real sleep only, no looper idle: idling would advance the virtual clock past the
+            // 2s clear timeout and fire it spuriously. Old code stopped synchronously, so this
+            // still distinguishes fire-and-forget from awaited clear.
+            Thread.sleep(500)
+            assertFalse("STOP must await the lane clear before stopSelf", shadowOf(service).isStoppedBySelf)
+        } finally {
+            laneGate.complete(Unit)
+        }
+        runBlocking { laneJob.join() }
+
+        assertTrue("STOP must stop itself once the clear lands", awaitCondition { shadowOf(service).isStoppedBySelf })
+        assertFalse(
+            "store must already be cleared when stopped",
+            runBlocking { store.load(currentBootCount = 1, nowElapsedMs = 0L) } != null
+        )
     }
 }
