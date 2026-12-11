@@ -1,0 +1,5 @@
+- gauntlet persistence validation round 3
+- gauntlet accessibility and widget hardening
+- gauntlet runtime hardening
+- gauntlet fail-closed hardening
+- gauntlet persistence hardening
