@@ -1,0 +1,11 @@
+# Known false positives: public signing-key material and test fixtures.
+# These are NOT secrets - an APK signing-key fingerprint is published on
+# purpose (F-Droid AllowedAPKSigningKeys), and the scripts only reference
+# the key name. Everything else stays fully scanned.
+[allowlist]
+description = "Public signing-key material and test fixtures"
+regexTarget = "match"
+regexes = [
+  '''AllowedAPKSigningKeys:''',
+  '''SIGNING_KEY = "''',
+]
