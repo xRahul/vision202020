@@ -4,11 +4,8 @@
 [![CodeQL](https://github.com/xRahul/vision202020/actions/workflows/codeql.yml/badge.svg)](https://github.com/xRahul/vision202020/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/xRahul/vision202020/badge)](https://scorecard.dev/viewer/?uri=github.com/xRahul/vision202020)
 [![Latest release](https://img.shields.io/github/v/release/xRahul/vision202020?label=release&color=blue)](https://github.com/xRahul/vision202020/releases/latest)
-[![Total downloads](https://img.shields.io/github/downloads/xRahul/vision202020/total?label=downloads&color=success)](https://github.com/xRahul/vision202020/releases)
 [![License: GPL-3.0](https://img.shields.io/github/license/xRahul/vision202020?color=orange)](LICENSE)
 [![API](https://img.shields.io/badge/API-26%2B-brightgreen.svg)](https://developer.android.com/about/versions/oreo)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.x-purple.svg)](gradle/libs.versions.toml)
-[![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20M3-4285F4.svg)](app/build.gradle.kts)
 
 An open-source, offline, privacy-first native Android eye wellness companion implementing the **20-20-20 Rule**:  
 *Every **20 minutes** of screen time, gaze at an object **20 feet** away for at least **20 seconds**.*
