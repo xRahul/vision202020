@@ -22,7 +22,7 @@
 | 9. Glance Widget | **PASS** | Both | — | None |
 | 10. Build Config | **PASS** | Both | — | None |
 | 11. Scoped Storage | **PASS** (N/A) | Both | — | No media/storage usage |
-| 12. Java/Kotlin/Compose | **PASS** | Both | — | Kotlin 2.3.21 + Compose BOM 2026.05.01 aligned |
+| 12. Java/Kotlin/Compose | **PASS** | Both | — | Kotlin 2.4.21 + Compose BOM 2026.05.01 aligned |
 
 ---
 
@@ -194,7 +194,7 @@ compileOptions {
     targetCompatibility = JavaVersion.VERSION_21
 }
 ```
-- `gradle/libs.versions.toml`: `kotlin = "2.3.21"`, `composeBom = "2026.05.01"`, `agp = "9.2.1"`
+- `gradle/libs.versions.toml`: `kotlin = "2.4.21"`, `composeBom = "2026.05.01"`, `agp = "9.5.3"`
 
 **Android 14/15 Behavior:** `targetSdk=36` (Android 15) requires all 14/15 behavior compliance. AGP 9.2+ supports JDK 21. Kotlin 2.3.x requires Compose Compiler 1.7.0+ (included in BOM 2026.05.01).
 
@@ -215,8 +215,8 @@ compileOptions {
 ### 12. Java/Kotlin/Compose Versions — **PASS** (Both)
 
 **Evidence:**
-- Java 21 (compileOptions + AGP 9.2.1)
-- Kotlin 2.3.21
+- Java 21 (compileOptions + AGP 9.5.3)
+- Kotlin 2.4.21
 - Compose BOM 2026.05.01 → Compose Compiler 1.7.0+ (compatible with Kotlin 2.3.x)
 - Glance 1.1.1 (compatible with Compose BOM)
 
