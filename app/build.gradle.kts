@@ -9,6 +9,10 @@ plugins {
     alias(libs.plugins.kover)
 }
 
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 val versionProps = Properties().apply {
     val file = rootProject.file("version.properties")
     if (file.exists()) file.inputStream().use { load(it) }

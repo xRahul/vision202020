@@ -5,6 +5,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/xRahul/vision202020/badge)](https://scorecard.dev/viewer/?uri=github.com/xRahul/vision202020)
 [![Latest release](https://img.shields.io/github/v/release/xRahul/vision202020?label=release&color=blue)](https://github.com/xRahul/vision202020/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/github/license/xRahul/vision202020?color=orange)](LICENSE)
+[![F-Droid](https://img.shields.io/f-droid/v/in.rahulja.vision202020)](https://f-droid.org/packages/in.rahulja.vision202020/)
 
 An open-source, offline, privacy-first native Android eye wellness companion implementing the **20-20-20 Rule**:  
 *Every **20 minutes** of screen time, gaze at an object **20 feet** away for at least **20 seconds**.*

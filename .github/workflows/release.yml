@@ -297,7 +297,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency:
-      group: release-${{ github.ref_name }}
+      group: release-${{ github.ref }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -573,7 +573,8 @@ jobs:
           fi
 
       - name: Create Draft GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        # zizmor: ignore[superfluous-actions] draft-then-finalize flow needs action
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ steps.versioning.outputs.tag_name }}
           name: Vision 20-20-20 ${{ steps.versioning.outputs.tag_name }}
