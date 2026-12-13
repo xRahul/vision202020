@@ -169,6 +169,21 @@ tasks.register("printVersion") {
     }
 }
 
+// Force patched versions of OSV-flagged transitives on lint-tool/test classpaths only:
+// AGP's detached androidLintTool config does not inherit the constraints below,
+// and the OSV gate scans every entry in gradle.lockfile.
+configurations.configureEach {
+    if (name == "androidLintTool" || name.contains("UnitTest") || name.contains("AndroidTest")) {
+        resolutionStrategy.force(
+            "com.google.guava:guava:${libs.versions.guava.get()}",
+            "org.bouncycastle:bcprov-jdk18on:${libs.versions.bouncycastle.get()}",
+            "org.bouncycastle:bcpkix-jdk18on:${libs.versions.bouncycastle.get()}",
+            "org.apache.httpcomponents:httpclient:${libs.versions.httpclient.get()}",
+            "org.apache.commons:commons-lang3:${libs.versions.commonsLang3.get()}",
+        )
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -236,21 +251,21 @@ dependencies {
         }
 
         // Fix bouncycastle vulnerabilities
-        implementation("org.bouncycastle:bcprov-jdk18on:1.85") {
+        implementation("org.bouncycastle:bcprov-jdk18on:${libs.versions.bouncycastle.get()}") {
             because("Fix CVE in transitive dependency from grpc-netty")
         }
-        implementation("org.bouncycastle:bcpkix-jdk18on:1.85") {
+        implementation("org.bouncycastle:bcpkix-jdk18on:${libs.versions.bouncycastle.get()}") {
             because("Fix CVE in transitive dependency from grpc-netty")
         }
-        implementation("org.bouncycastle:bcutil-jdk18on:1.85") {
+        implementation("org.bouncycastle:bcutil-jdk18on:${libs.versions.bouncycastle.get()}") {
             because("Fix CVE in transitive dependency from grpc-netty")
         }
 
         // Fix other vulnerabilities
-        implementation("org.apache.commons:commons-lang3:3.18.0") {
+        implementation("org.apache.commons:commons-lang3:${libs.versions.commonsLang3.get()}") {
             because("Fix CVE in transitive dependency")
         }
-        implementation("org.apache.httpcomponents:httpclient:4.5.13") {
+        implementation("org.apache.httpcomponents:httpclient:${libs.versions.httpclient.get()}") {
             because("Fix CVE in transitive dependency")
         }
         implementation("org.freemarker:freemarker:2.3.35") {
