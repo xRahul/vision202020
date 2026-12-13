@@ -267,7 +267,7 @@ The codebase is well-architected for modern Android:
 - No restricted APIs (exact alarms, legacy storage)
 - Runtime permissions requested with settings fallback
 - Full-screen intent + overlay handled correctly
-- Build toolchain at latest stable (JDK 21, Kotlin 2.3, AGP 9.2)
+- Build toolchain at JDK 21, Kotlin 2.4.21, AGP 9.5.3, Gradle 9.9.4
 - DataStore corruption handling present
 
 **Single actionable fix:** Make `BootReceiver` `directBootAware` and defer encrypted DataStore access until user unlock. This ensures `startOnBoot` works on encrypted devices before first unlock.

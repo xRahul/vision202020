@@ -20,6 +20,10 @@ cyclonedx = "3.6.1"
 aboutLibraries = "14.2.1"
 spotless = "8.4.0"
 kover = "0.9.8"
+guava = "33.7.2-jre"
+bouncycastle = "1.85"
+httpclient = "4.5.13"
+commonsLang3 = "3.18.0"
 
 [libraries]
 androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
