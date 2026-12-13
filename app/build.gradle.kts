@@ -179,7 +179,7 @@ configurations.configureEach {
             "org.bouncycastle:bcprov-jdk18on:${libs.versions.bouncycastle.get()}",
             "org.bouncycastle:bcpkix-jdk18on:${libs.versions.bouncycastle.get()}",
             "org.apache.httpcomponents:httpclient:${libs.versions.httpclient.get()}",
-            "org.apache.commons:commons-lang3:${libs.versions.commonsLang3.get()}",
+            "org.apache.commons:commons-lang3:${libs.versions.commonsLang3.get()}"
         )
     }
 }
