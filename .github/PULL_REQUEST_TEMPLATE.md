@@ -2,6 +2,20 @@
 
 ## Why
 
+## Type of change
+
+- [ ] feat
+- [ ] fix
+- [ ] docs
+- [ ] refactor
+- [ ] perf
+- [ ] test
+- [ ] chore/ci
+
+## How to test
+
+1.
+
 ## Verification
 
 - [ ] `./gradlew testDebugUnitTest`

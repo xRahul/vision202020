@@ -231,6 +231,20 @@ Clamped at read **and** write via `PreferenceLimits`.
 | `scorecard.yml` | schedule/push/branch protection | OSSF Scorecard action (permissions on job, not workflow) |
 | `release.yml` | tag `v*` / workflow_dispatch | Version bump → commit `version.properties` + changelog → F-Droid metadata update → **keystore from secrets** → `assembleDebug assembleRelease lintDebug` → `apksigner verify` + SHA-256 match → CycloneDX BOM → cosign + attestation → push tag + GitHub Release |
 
+#### Required checks
+
+The branch ruleset on `main` requires these check contexts on every PR:
+
+- `Build, Test & Lint` (`ci.yml`)
+- `Review dependency changes` (`dependency-review.yml`)
+- `OSV-Scanner` (`osv.yml`)
+- `Gitleaks` (`gitleaks.yml`)
+
+Deliberately not required:
+
+- `Analyze Kotlin/Java` (CodeQL) — duration: runs ~5 min, and advisory alerts still surface in the Security tab.
+- `Emulator smoke tests` (`instrumented.yml`) — duration + flakiness: runs on PRs but must not block merges.
+
 ### 6.3 Release Artifacts
 
 - **Universal APK** (no ABI/density splits): only native libs are transitive AndroidX (`libandroidx.graphics.path.so`, `libdatastore_shared_counter.so`) — 4 ABIs, ~73 KB uncompressed. Splits add complexity for negligible gain.

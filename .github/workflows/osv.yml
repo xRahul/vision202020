@@ -37,7 +37,6 @@ jobs:
       # Coverage gap: Android/Gradle dependencies are only fully covered once gradle.lockfile exists (follow-up); this source scan covers the manifests/lockfiles present today.
       - name: Scan
         id: scan
-        continue-on-error: true  # advisory until lockfiles/baseline exist; tighten to a gate after
         run: osv-scanner scan source -r --allow-no-lockfiles --format json --output osv-report.json .
       - name: Upload OSV report
         if: always()
