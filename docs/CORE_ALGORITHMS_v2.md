@@ -336,8 +336,9 @@ When user updates preferences (work duration, rest duration, natural break minut
 
 - **Work duration reduced**: If elapsed work in current cycle ≥ new work duration → immediately trigger break transition.
 - **Work duration increased**: Extend current deadline by delta.
-- **Rest duration reduced**: If elapsed rest ≥ new rest duration → immediately complete break, start work.
-- **Rest duration increased**: Extend rest deadline by delta.
+- **Rest duration reduced**: If elapsed rest ≥ new rest duration for the active break type → immediately complete break, start work.
+- **Rest duration increased**: Extend rest deadline by delta for the active break type.
+- **Matching duration rule**: A short-duration change never resizes a long break; a long-duration change never resizes a short break. See Algorithm 6 for long-break counter normalization, snooze-type conversion, and idea rotation.
 - **Natural break minutes changed**: Takes effect on next screen on/off cycle (no immediate state change).
 
 Re-anchoring derives elapsed time from the **deadline** (`deadlineMs - now`, or `remainingAtPauseMs` when paused — never a persisted tick count/`startedAtMs`), then sets the new remaining/deadline from that elapsed value. (RestBreak elapsed is derived from `breakStartedTimestampMs`.)
@@ -435,7 +436,8 @@ fun onPreferenceChanged(key: String) {
 | Rest duration reduced to 0 | Impossible via prefs (coerced 15–60 s); a reduction below elapsed rest completes the break immediately |
 | Multiple rapid preference changes | Each applies to current `startedAtMs`; cumulative effect correct |
 | Preference change during natural break (screen off) | New threshold applies on screen on |
-| Snooze duration changed while snoozing | No re-anchor: `Snoozed` is left untouched by `updatePreferences`; the running snooze deadline stands |
+| Snooze duration changed while snoozing | No deadline re-anchor: the running snooze deadline stands; disabling Long Breaks converts a snoozed long break to short (`isLongBreak = false`) |
+| Long-break settings changed | Counter normalizes to 0 when disabled or `0..interval-1` when enabled; active break resizes only on matching duration change |
 | User changes prefs, then force-closes app | Persisted state has new deadline; restore validates normally |
 
 ### Complexity
@@ -457,7 +459,7 @@ fun onPreferenceChanged(key: String) {
 
 ### Algorithm Overview
 
-Snooze is a short deferral of the rest break. When the user snoozes, the timer enters `Snoozed` state with a **fixed snooze duration** (from the `snoozeMinutes` pref, default 5 min, range 1–10). The snooze carries its own absolute `deadlineMs`. On snooze *tick* expiry, the timer transitions to a fresh `RestBreak` (full `restDurationSeconds`), giving the user the full rest duration.
+Snooze is a short deferral of the rest break. When the user snoozes, the timer enters `Snoozed` state with a **fixed snooze duration** (from the `snoozeMinutes` pref, default 5 min, range 1–10). The snooze carries its own absolute `deadlineMs`. The snoozed break keeps its pending `isLongBreak` flag (unless Long Breaks is disabled, which converts it to short). On snooze *tick* expiry, the timer transitions to a fresh `RestBreak` using the matching duration (`restDurationSeconds` for short, `longBreakDurationMinutes * 60` for long) and selects a new suggestion ID.
 
 - Snooze is valid from **any session-active state** (`Working`, `RestBreak`, or `Snoozed` — no state gate beyond session-active); each snooze resets the snooze deadline/total to `snoozeMinutes * 60`.
 - Natural break during snooze (screen off ≥ threshold, then screen on) → counts as rest → fresh `Working` cycle (not `RestBreak`).
@@ -538,7 +540,7 @@ fun onSnoozeManualPause(currentState: Snoozed): TimerState = currentState
 
 ### Correctness
 
-- **Snooze expiry invariant**: Snooze *tick* expiry yields a fresh `RestBreak` (full rest duration) — the user always gets a rest opportunity. A *natural break* during snooze (long screen-off) instead yields fresh `Working` (the time away already counted as rest).
+- **Snooze expiry invariant**: Snooze *tick* expiry yields a fresh `RestBreak` of the stored pending type with a new `ideaId` — the user always gets a rest opportunity. A *natural break* during snooze (long screen-off) instead yields fresh `Working` (the time away already counted as rest).
 - **Deadline semantics identical**: `Snoozed` uses same `deadlineMs` + ticker pattern as other states; no special-case logic in ticker.
 - **Natural break consistency**: Same threshold as Working; RestBreak advances silently, Snoozed fresh-Working on long screen-off.
 - **Re-snooze idempotence**: Each snooze press resets deadline from `now`; accumulated snooze time not tracked (by design).
@@ -569,6 +571,71 @@ fun onSnoozeManualPause(currentState: Snoozed): TimerState = currentState
 
 ---
 
+## 6. Long-Break Scheduling and Idea Rotation
+
+### Algorithm Overview
+
+Long breaks are opt-in (`longBreaksEnabled`, default false). The engine keeps `shortBreakCount` = completed short breaks since the last long break. A long break is due when `longBreaksEnabled && shortBreakCount + 1 >= longBreakIntervalCycles`. Every break selects a stable `ideaId` from a short or long catalog using a shuffle bag, even when Break Suggestions is off; the UI resolves the ID to localized strings or falls back safely. Persistence records the counter, selected idea, and per-pool last IDs in snapshot v3.
+
+### Pseudocode
+
+```text
+on triggerBreak():
+  isLong = if state is Snoozed: state.isLongBreak && prefs.longBreaksEnabled
+           else: prefs.longBreaksEnabled && (shortBreakCount + 1 >= interval)
+  seconds = (if isLong: longBreakDurationMinutes * 60 else: restDurationSeconds)
+  ideaId = (if isLong: picker.nextLong() else: picker.nextShort())
+  state = RestBreak(seconds, seconds, now, isLong, ideaId)
+
+on completeBreak(isLong):
+  if isLong or !prefs.longBreaksEnabled: shortBreakCount = 0
+  else: shortBreakCount = min(shortBreakCount + 1, interval - 1)
+
+on updatePreferences(newPrefs):
+  if !newPrefs.longBreaksEnabled:
+    shortBreakCount = 0
+    if state is Snoozed && state.isLongBreak: state = state.copy(isLongBreak = false)
+  else: shortBreakCount = clamp(shortBreakCount, 0, interval - 1)
+  if state is RestBreak && matching duration changed:
+    resize anchored to breakStartedTimestampMs, complete if remaining <= 0
+  return status or counter changed
+```
+
+### Correctness
+
+- The counter always stays in `0..(interval - 1)` after preference normalization; disabling resets it to 0.
+- `Snoozed` stores pending break type so snooze expiry cannot convert long to short unless Long Breaks is disabled.
+- Active `RestBreak` only resizes when its own duration preference changes; short duration changes never resize a long break and vice versa.
+- Picker never repeats the immediately previous ID in a pool and prefers a different category for short tips when available.
+- Unknown but syntactically valid IDs resolve to fallback copy; invalid snapshot IDs are rejected.
+
+### Edge Cases
+
+| Case | Behavior |
+|------|----------|
+| Long breaks disabled mid-session | Active long break finishes; future breaks are short; snoozed long converts to short |
+| Interval reduced below counter | Counter clamps to `interval - 1`; next due break may be long sooner |
+| Natural break during Working/Snoozed, start/reset/stop | Counter resets to 0 |
+| Snooze due long then app killed | Snapshot v3 preserves `Snoozed.isLongBreak` |
+| Snapshot v1/v2 or corrupt fields | Discarded; fresh start (no migration) |
+| Process death resets shuffle bag | Last ID persisted separately so immediate repeat is still prevented |
+
+### Complexity
+
+- Scheduling/selection: O(pool size) only when refilling a shuffle bag; ordinary picks O(n) scan over at most 36 short or 12 long IDs.
+- Preference normalization: O(1).
+- Snapshot size: fixed fields plus at most two 40-char IDs; O(1).
+
+### Failure Modes
+
+| Failure | Impact | Mitigation |
+|---------|--------|------------|
+| Lost preference update during restore | Counter normalized against stale defaults | Restore applies loaded preferences before saving normalized snapshot; preferences collector saves when snapshot-visible state changes |
+| Unknown idea ID after catalog edit | Blank suggestion | UI resolver returns null and shows fixed short guidance or long fallback |
+| Malformed ID or oversized duration in snapshot | Corrupt state restored | Codec validates ID regex, count `0..5`, short total `15..60`, long total `60..900` |
+
+---
+
 ## Summary Table
 
 | Algorithm | Key Invariant | State Fields Added | Critical Edge Case |
@@ -578,6 +645,7 @@ fun onSnoozeManualPause(currentState: Snoozed): TimerState = currentState
 | Clock-Restart Validation | Real boot-count match required (current `-1` ⇒ nothing restores); exact future-anchor bounds, no grace | `savedBootCount`, `savedBootTimeMs` | Unknown boot count (-1) |
 | Preference Changes | Re-anchor Working from deadline/`remainingAtPauseMs`, RestBreak from `breakStartedTimestampMs`; Snoozed untouched | None (uses existing) | Duration reduced below elapsed |
 | Snooze Handling | Tick expiry → fresh RestBreak; natural break on screen-on → fresh Working | Uses base fields only | Natural break during snooze |
+| Long-Break Scheduling & Ideas | Counter in `0..interval-1`; pending snooze type preserved; no immediate idea repeat | `shortBreakCount`, `lastShortIdeaId`, `lastLongIdeaId` (snapshot v3) | Disable mid-break; interval shrink; restore with pending long snooze |
 
 ---
 

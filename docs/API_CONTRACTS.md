@@ -39,8 +39,8 @@ This section defines the public API contracts for the Vision 20-20-20 system. Ea
 |-------|--------|------------|
 | `Idle` | — | Initial state, `STOP` |
 | `Working` | `remainingSeconds: Int`, `elapsedSeconds: Int`, `totalSeconds: Int`, `pauseReason: PauseReason`, `deadlineTimestampMs: Long` (elapsedRealtime), `remainingAtPauseMs: Long` (paused iff `pauseReason != NONE` — there is no separate `Paused` state) | `START`, `RESUME`, `COMPLETE_BREAK`, `RESET` |
-| `RestBreak` | `remainingSeconds: Int`, `totalSeconds: Int`, `breakStartedTimestampMs: Long` (elapsedRealtime) | `TRIGGER_BREAK`, tick/deadline expiry, `Snoozed` expiry |
-| `Snoozed` | `remainingSeconds: Int`, `totalSeconds: Int`, `deadlineTimestampMs: Long` (elapsedRealtime) | `SNOOZE` |
+| `RestBreak` | `remainingSeconds: Int`, `totalSeconds: Int`, `breakStartedTimestampMs: Long` (elapsedRealtime), `isLongBreak: Boolean`, `ideaId: String?` | `TRIGGER_BREAK`, tick/deadline expiry, `Snoozed` expiry |
+| `Snoozed` | `remainingSeconds: Int`, `totalSeconds: Int`, `deadlineTimestampMs: Long` (elapsedRealtime), `isLongBreak: Boolean` | `SNOOZE` |
 
 **Subscription semantics:**
 - No subscription-count lifecycle exists (zero `subscriptionCount` in src): the service never stops because observers reach zero. It stops only on restore failure (no resumable snapshot and no pending command → `stopSelf()`), explicit `STOP`, or timer-stop teardown
@@ -137,7 +137,7 @@ Actual entry point: `override suspend fun provideGlance(context: Context, id: Gl
 ## 6. Overlay Contract
 
 **Component:** `OverlayManager` (system alert window)  
-**Entry point:** `showBreakOverlay(remainingSeconds, totalSeconds, strictMode, snoozeMinutes, appTheme, onSkip, onSnooze)`
+**Entry point:** `showBreakOverlay(remainingSeconds, totalSeconds, strictMode, snoozeMinutes, appTheme, isLongBreak, ideaId, showSuggestion, onSkip, onSnooze)`
 
 ### Parameters
 
@@ -148,6 +148,9 @@ Actual entry point: `override suspend fun provideGlance(context: Context, id: Gl
 | `strictMode` | `Boolean` | If true, skip requires a 2 s hold; the snooze button is always shown (snooze is unconditional, including in strict mode) |
 | `snoozeMinutes` | `Int` | Snooze minutes from pref (1–10, default 5) |
 | `appTheme` | `AppThemeMode` | `LIGHT` / `DARK` / `OLED_BLACK` |
+| `isLongBreak` | `Boolean` | Long break heading, fallback copy, and `MM:SS` countdown |
+| `ideaId` | `String?` | Stable catalog ID resolved to localized copy; unknown/null uses fallback |
+| `showSuggestion` | `Boolean` | Hides suggestion text when Break Suggestions is off |
 | `onSkip` | `() → Unit` | Callback → service `COMPLETE_BREAK(fromBreakUi=true)` (via `completeBreakGated`) |
 | `onSnooze` | `() → Unit` | Callback → service snooze using the `snoozeMinutes` pref (no minutes argument) |
 
@@ -175,7 +178,7 @@ Actual entry point: `override suspend fun provideGlance(context: Context, id: Gl
 
 ### Intent Extras
 
-None. The activity reads the current state from `VisionTimerService.timerStatus` and prefs from `PreferencesRepository` (`strictMode`, `snoozeMinutes`, `restDurationSeconds`); until prefs load it uses strict-safe defaults (`UserPreferences(strictMode = true)`) and `canSkip()` ignores skips.
+None. The activity reads the current state from `VisionTimerService.timerStatus` and prefs from `PreferencesRepository` (`strictMode`, `snoozeMinutes`, `restDurationSeconds`, `longBreaksEnabled`, `longBreakDurationMinutes`, `breakSuggestionsEnabled`); until prefs load it uses strict-safe defaults (`UserPreferences(strictMode = true)`) and `canSkip()` ignores skips.
 
 ### UI Contract
 

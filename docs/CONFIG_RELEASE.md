@@ -6,22 +6,26 @@ All user-facing settings with ranges, defaults, validation rules, and persistenc
 
 | Setting | Type | Range / Values | Default | Validation | Persistence |
 |---------|------|----------------|---------|------------|-------------|
-| Work duration | Integer (minutes) | 1–120 | 20 | `1 <= value <= 120` | DataStore (Long) |
-| Rest duration | Integer (seconds) | 5–300 | 20 | `5 <= value <= 300` | DataStore (Long) |
-| Natural break threshold | Integer (minutes) | 1–60 | 5 | `1 <= value <= 60` | DataStore (Long) |
-| Snooze duration | Integer (minutes) | 1–60 | 5 | `1 <= value <= 60` | DataStore (Long) |
-| Enforcement mode | Enum | `NOTIFICATION`, `FULLSCREEN`, `OVERLAY` | `NOTIFICATION` | Must be valid enum | DataStore (String) |
+| Work duration | Integer (minutes) | 10–30 | 20 | `10 <= value <= 30` | DataStore (Int) |
+| Short rest duration | Integer (seconds) | 15–60 | 20 | `15 <= value <= 60` | DataStore (Int) |
+| Long breaks enabled | Boolean | `true`, `false` | `false` | None | DataStore (Boolean) |
+| Long break interval | Integer (cycles) | 2–6 | 3 | `2 <= value <= 6` | DataStore (Int) |
+| Long break duration | Integer (minutes) | 1–15 | 5 | `1 <= value <= 15` | DataStore (Int) |
+| Break suggestions enabled | Boolean | `true`, `false` | `true` | None | DataStore (Boolean) |
+| Natural break threshold | Integer (minutes) | 2–15 | 5 | `2 <= value <= 15` | DataStore (Int) |
+| Snooze duration | Integer (minutes) | 1–10 | 5 | `1 <= value <= 10` | DataStore (Int) |
+| Enforcement mode | Enum | `BLOCKER_OVERLAY`, `NOTIFICATION_ONLY` | `BLOCKER_OVERLAY` | Must be valid enum | DataStore (String) |
 | Strict mode | Boolean | `true`, `false` | `false` | None | DataStore (Boolean) |
 | Sound enabled | Boolean | `true`, `false` | `true` | None | DataStore (Boolean) |
-| Vibration enabled | Boolean | `true`, `false` | `true` | None | DataStore (Boolean) |
-| Theme | Enum | `LIGHT`, `DARK`, `SYSTEM` | `SYSTEM` | Must be valid enum | DataStore (String) |
+| Vibration intensity | Enum | `OFF`, `LOW`, `MEDIUM`, `HIGH` | `MEDIUM` | Must be valid enum | DataStore (String) |
+| Theme | Enum | `LIGHT`, `DARK`, `OLED_BLACK` | `OLED_BLACK` | Must be valid enum | DataStore (String) |
 | Start on boot | Boolean | `true`, `false` | `false` | None | DataStore (Boolean) |
 
 **Validation notes:**
 - All integer settings validated at input time (UI + DataStore serializer)
 - Enum settings validated via sealed class / type-safe preference keys
 - Invalid persisted values fall back to defaults on read
-- Cross-field validation: natural break threshold <= work duration (enforced in UI, not storage)
+- Cross-field validation: long break interval/duration and short rest are independent; long-break options are only shown when Long Breaks is enabled
 
 ---
 

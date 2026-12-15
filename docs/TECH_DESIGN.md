@@ -53,8 +53,19 @@ sealed interface TimerStatus {
     ) : TimerStatus {
         val isScreenPaused: Boolean get() = pauseReason != PauseReason.NONE
     }
-    data class RestBreak(val remainingSeconds: Int, val totalSeconds: Int, val breakStartedTimestampMs: Long) : TimerStatus
-    data class Snoozed(val remainingSeconds: Int, val totalSeconds: Int, val deadlineTimestampMs: Long = 0L) : TimerStatus
+    data class RestBreak(
+        val remainingSeconds: Int,
+        val totalSeconds: Int,
+        val breakStartedTimestampMs: Long,
+        val isLongBreak: Boolean = false,
+        val ideaId: String? = null
+    ) : TimerStatus
+    data class Snoozed(
+        val remainingSeconds: Int,
+        val totalSeconds: Int,
+        val deadlineTimestampMs: Long = 0L,
+        val isLongBreak: Boolean = false
+    ) : TimerStatus
 }
 
 enum class PauseReason { NONE, MANUAL, SCREEN_OFF }
@@ -80,7 +91,10 @@ data class SessionSnapshot(
     val status: TimerStatus,
     val isSessionActive: Boolean,
     val bootCount: Int,
-    val screenOffAtMs: Long
+    val screenOffAtMs: Long,
+    val shortBreaksSinceLongBreak: Int = 0,
+    val lastShortIdeaId: String? = null,
+    val lastLongIdeaId: String? = null
 )
 ```
 
@@ -99,7 +113,11 @@ data class UserPreferences(
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val appTheme: AppThemeMode = OLED_BLACK,
-    val startOnBoot: Boolean = false
+    val startOnBoot: Boolean = false,
+    val longBreaksEnabled: Boolean = false,      // off by default
+    val longBreakIntervalCycles: Int = 3,        // 2..6
+    val longBreakDurationMinutes: Int = 5,       // 1..15
+    val breakSuggestionsEnabled: Boolean = true
 )
 ```
 
@@ -111,11 +129,13 @@ Clamped at read **and** write via `PreferenceLimits`.
 
 ### 3.1 Timer Engine (`VisionTimerEngine`)
 
-- **Constructor**: `UserPreferences` + `timeProvider: () → Long` (injectable for tests).
+- **Constructor**: `UserPreferences` + `timeProvider: () → Long` + injectable `BreakIdeaPicker` (tests).
 - **Public API**: `start()`, `pause()`, `resume()`, `reset()`, `stop()`, `triggerBreak()`, `completeBreak()`, `snooze()`, `onScreenOff()`, `onScreenOn()`, `updatePreferences()`, `restore(snapshot)`, `tickSecond()`.
 - **Tick contract**: Called once per second by `VisionTimerService` ticker coroutine. Translates deadline → display values. No state change if values unchanged.
 - **Natural break**: If screen off ≥ `naturalBreakMinutes` (default 5), the work accumulator resets and a fresh `Working` cycle starts. Manual pause (`PauseReason.MANUAL`) is **never** auto-cleared.
-- **Preference changes mid-session**: `updatePreferences()` re-anchors the current state. Work duration reduction can trigger immediate break. Rest duration reduction can complete break instantly.
+- **Long-break scheduling**: disabled by default; when enabled, every `longBreakIntervalCycles` cycle is long (`longBreakDurationMinutes * 60`). Counter resets on long break completion, start/reset/stop, and natural breaks; snooze preserves pending type; disabling converts snoozed long to short while an active long break finishes as long.
+- **Break suggestions**: every break picks a stable `ideaId` from short/long catalogs via a shuffle bag (no immediate repeat), even when suggestions are hidden; UI resolves copy from string resources or uses fallback copy.
+- **Preference changes mid-session**: `updatePreferences()` re-anchors the current state. Work duration reduction can trigger immediate break. Only the matching active break duration (short vs long) can resize or complete the break; display/action preference changes update the visible overlay/notification.
 
 ### 3.2 Foreground Service (`VisionTimerService`)
 
@@ -315,6 +335,8 @@ Deliberately not required:
 │       │   └── SessionWriteLane.kt         # Single-writer lane for session saves
 │       ├── domain/
 │       │   ├── TimerState.kt               # TimerStatus, PauseReason, sessionKey()
+│       │   ├── BreakIdeaCatalog.kt         # Stable short/long idea IDs + categories
+│       │   ├── BreakIdeaPicker.kt          # Shuffle-bag non-repeat idea picker
 │       │   ├── VisionTimerEngine.kt        # Deadline-based state machine
 │       │   ├── TimerStateStore.kt          # StateFlow bridge (TimerStateStore / TimerStateStoreImpl)
 │       │   └── SessionSnapshot.kt          # Data class + codec
@@ -332,7 +354,7 @@ Deliberately not required:
 │       │   └── VisionWidgetReceiver.kt     # AppWidgetProvider
 │       ├── ui/
 │       │   ├── main/                       # MainActivity, MainViewModel, MainScreen
-│       │   ├── breakui/                    # BreakActivity, BreakScreenContent
+│       │   ├── breakui/                    # BreakActivity, BreakScreenContent, BreakIdeaText
 │       │   ├── settings/SettingsScreen.kt  # All preferences UI
 │       │   ├── text/TimerStatusText.kt     # Shared status formatting
 │       │   ├── theme/                      # Color, Theme, VisionGlanceColorProviders

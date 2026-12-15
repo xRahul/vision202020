@@ -2,7 +2,7 @@
 
 ### User Pain
 
-Knowledge workers, developers, and students spend 8–12+ hours daily on screens. The 20-20-20 rule (every 20 minutes, look 20 feet away for 20 seconds) is clinically validated to reduce digital eye strain, dry eye, and accommodation spasm. Yet adherence is near zero because:
+Knowledge workers, developers, and students spend 8–12+ hours daily on screens. The 20-20-20 rule (every 20 minutes, look 20 feet away for 20 seconds) is commonly recommended to reduce digital eye strain, dry eye, and accommodation spasm, though evidence for the exact timing is limited. Yet adherence is near zero because:
 
 - **No trustworthy timer exists**: Play Store timer apps require `INTERNET` permission, serve ads, embed analytics SDKs, or upload usage telemetry. Users who value privacy cannot install them.
 - **Android kills background timers**: Doze mode, App Standby, battery optimization, and background execution limits (API 26+) stop `CountDownTimer`, `Handler`, `AlarmManager.setExact()`, and `WorkManager` periodic work. Timers drift, fire late, or never fire.
