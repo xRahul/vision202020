@@ -26,6 +26,7 @@ interface PreferencesRepository {
     suspend fun updateStrictMode(enabled: Boolean)
     suspend fun updateSoundEnabled(enabled: Boolean)
     suspend fun updateVibrationEnabled(enabled: Boolean)
+    suspend fun updateVibrationIntensity(intensity: VibrationIntensity)
     suspend fun updateAppTheme(theme: AppThemeMode)
     suspend fun updateStartOnBoot(enabled: Boolean)
 }
@@ -45,6 +46,7 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
         val STRICT_MODE = booleanPreferencesKey("strict_mode")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
+        val VIBRATION_INTENSITY = stringPreferencesKey("vibration_intensity")
         val APP_THEME = stringPreferencesKey("app_theme")
         val START_ON_BOOT = booleanPreferencesKey("start_on_boot")
     }
@@ -64,7 +66,16 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
             val modeStr = preferences[PreferencesKeys.ENFORCEMENT_MODE] ?: EnforcementMode.BLOCKER_OVERLAY.name
             val strict = preferences[PreferencesKeys.STRICT_MODE] ?: false
             val sound = preferences[PreferencesKeys.SOUND_ENABLED] ?: true
-            val vibe = preferences[PreferencesKeys.VIBRATION_ENABLED] ?: true
+            val legacyVibe = preferences[PreferencesKeys.VIBRATION_ENABLED] ?: true
+            val vibrationIntensity =
+                preferences[PreferencesKeys.VIBRATION_INTENSITY]?.let { stored ->
+                    try {
+                        VibrationIntensity.valueOf(stored)
+                    } catch (e: IllegalArgumentException) {
+                        null
+                    }
+                } ?: if (legacyVibe) VibrationIntensity.MEDIUM else VibrationIntensity.OFF
+            val vibe = vibrationIntensity != VibrationIntensity.OFF
             val themeStr = preferences[PreferencesKeys.APP_THEME] ?: AppThemeMode.OLED_BLACK.name
             val startOnBoot = preferences[PreferencesKeys.START_ON_BOOT] ?: false
 
@@ -89,6 +100,7 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
                 strictMode = strict,
                 soundEnabled = sound,
                 vibrationEnabled = vibe,
+                vibrationIntensity = vibrationIntensity,
                 appTheme = theme,
                 startOnBoot = startOnBoot
             )
@@ -137,8 +149,17 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
     }
 
     override suspend fun updateVibrationEnabled(enabled: Boolean) {
+        val intensity = if (enabled) VibrationIntensity.MEDIUM else VibrationIntensity.OFF
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.VIBRATION_ENABLED] = enabled
+            preferences[PreferencesKeys.VIBRATION_INTENSITY] = intensity.name
+        }
+    }
+
+    override suspend fun updateVibrationIntensity(intensity: VibrationIntensity) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIBRATION_INTENSITY] = intensity.name
+            preferences[PreferencesKeys.VIBRATION_ENABLED] = intensity != VibrationIntensity.OFF
         }
     }
 

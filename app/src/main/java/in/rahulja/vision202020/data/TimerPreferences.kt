@@ -11,6 +11,13 @@ enum class EnforcementMode {
     NOTIFICATION_ONLY
 }
 
+enum class VibrationIntensity {
+    OFF,
+    LOW,
+    MEDIUM,
+    HIGH
+}
+
 /** Bounds of the options Settings offers; the repository clamps to them at read and write. */
 object PreferenceLimits {
     val WORK_MINUTES = 10..30
@@ -28,6 +35,7 @@ data class UserPreferences(
     val strictMode: Boolean = false,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
+    val vibrationIntensity: VibrationIntensity = VibrationIntensity.MEDIUM,
     val appTheme: AppThemeMode = AppThemeMode.OLED_BLACK,
     val startOnBoot: Boolean = false
 )

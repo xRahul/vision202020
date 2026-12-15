@@ -4,8 +4,10 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -71,6 +73,7 @@ class PreferencesRepositoryTest {
         assertEquals(false, prefs.strictMode)
         assertEquals(true, prefs.soundEnabled)
         assertEquals(true, prefs.vibrationEnabled)
+        assertEquals(VibrationIntensity.MEDIUM, prefs.vibrationIntensity)
         assertEquals(AppThemeMode.OLED_BLACK, prefs.appTheme)
     }
 
@@ -135,5 +138,51 @@ class PreferencesRepositoryTest {
         } finally {
             unmockkStatic(Log::class)
         }
+    }
+
+    @Test
+    fun vibrationIntensityRoundTrips() = runTest(testDispatcher) {
+        repository.updateVibrationIntensity(VibrationIntensity.HIGH)
+        assertEquals(VibrationIntensity.HIGH, repository.preferencesFlow.first().vibrationIntensity)
+        repository.updateVibrationIntensity(VibrationIntensity.OFF)
+        assertEquals(VibrationIntensity.OFF, repository.preferencesFlow.first().vibrationIntensity)
+    }
+
+    @Test
+    fun legacyVibrationFalseMigratesToOff() = runTest(testDispatcher) {
+        dataStore.edit { it[booleanPreferencesKey("vibration_enabled")] = false }
+        assertEquals(VibrationIntensity.OFF, repository.preferencesFlow.first().vibrationIntensity)
+    }
+
+    @Test
+    fun legacyVibrationTrueMigratesToMedium() = runTest(testDispatcher) {
+        dataStore.edit { it[booleanPreferencesKey("vibration_enabled")] = true }
+        assertEquals(VibrationIntensity.MEDIUM, repository.preferencesFlow.first().vibrationIntensity)
+    }
+
+    @Test
+    fun invalidStoredIntensityFallsBackToLegacy() = runTest(testDispatcher) {
+        dataStore.edit {
+            it[stringPreferencesKey("vibration_intensity")] = "BOGUS"
+            it[booleanPreferencesKey("vibration_enabled")] = false
+        }
+        assertEquals(VibrationIntensity.OFF, repository.preferencesFlow.first().vibrationIntensity)
+    }
+
+    @Test
+    fun validStoredIntensityWinsOverLegacy() = runTest(testDispatcher) {
+        dataStore.edit {
+            it[stringPreferencesKey("vibration_intensity")] = "HIGH"
+            it[booleanPreferencesKey("vibration_enabled")] = false
+        }
+        assertEquals(VibrationIntensity.HIGH, repository.preferencesFlow.first().vibrationIntensity)
+    }
+
+    @Test
+    fun updateVibrationIntensityDualWritesLegacyBoolean() = runTest(testDispatcher) {
+        repository.updateVibrationIntensity(VibrationIntensity.OFF)
+        assertEquals(false, dataStore.data.first()[booleanPreferencesKey("vibration_enabled")])
+        repository.updateVibrationIntensity(VibrationIntensity.LOW)
+        assertEquals(true, dataStore.data.first()[booleanPreferencesKey("vibration_enabled")])
     }
 }
