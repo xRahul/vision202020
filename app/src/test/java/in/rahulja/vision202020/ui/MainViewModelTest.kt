@@ -5,6 +5,7 @@ import `in`.rahulja.vision202020.data.AppThemeMode
 import `in`.rahulja.vision202020.data.EnforcementMode
 import `in`.rahulja.vision202020.data.PreferencesRepository
 import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.data.VibrationIntensity
 import `in`.rahulja.vision202020.ui.main.MainViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -70,6 +71,14 @@ class MainViewModelTest {
         viewModel.setEnforcementMode(EnforcementMode.NOTIFICATION_ONLY)
 
         coVerify { mockRepository.updateEnforcementMode(EnforcementMode.NOTIFICATION_ONLY) }
+    }
+
+    @Test
+    fun testUpdateVibrationIntensityDispatchesToRepo() = runTest(testDispatcher) {
+        val viewModel = MainViewModel(mockRepository)
+        viewModel.setVibrationIntensity(VibrationIntensity.HIGH)
+
+        coVerify { mockRepository.updateVibrationIntensity(VibrationIntensity.HIGH) }
     }
 
     @Test

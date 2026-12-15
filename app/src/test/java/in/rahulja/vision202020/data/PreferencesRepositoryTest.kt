@@ -72,7 +72,6 @@ class PreferencesRepositoryTest {
         assertEquals(EnforcementMode.BLOCKER_OVERLAY, prefs.enforcementMode)
         assertEquals(false, prefs.strictMode)
         assertEquals(true, prefs.soundEnabled)
-        assertEquals(true, prefs.vibrationEnabled)
         assertEquals(VibrationIntensity.MEDIUM, prefs.vibrationIntensity)
         assertEquals(AppThemeMode.OLED_BLACK, prefs.appTheme)
     }

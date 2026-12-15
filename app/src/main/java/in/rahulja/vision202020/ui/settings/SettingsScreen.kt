@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,7 @@ import `in`.rahulja.vision202020.data.AppThemeMode
 import `in`.rahulja.vision202020.data.EnforcementMode
 import `in`.rahulja.vision202020.data.PreferenceLimits
 import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.data.VibrationIntensity
 import `in`.rahulja.vision202020.ui.about.AboutLibrariesActivity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -73,11 +75,12 @@ fun SettingsScreen(
     onEnforcementModeChanged: (EnforcementMode) -> Unit,
     onStrictModeChanged: (Boolean) -> Unit,
     onSoundChanged: (Boolean) -> Unit,
-    onVibrationChanged: (Boolean) -> Unit,
+    onVibrationIntensityChanged: (VibrationIntensity) -> Unit,
     onStartOnBootChanged: (Boolean) -> Unit,
     onAppThemeChanged: (AppThemeMode) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onVibrationPreview: (VibrationIntensity) -> Unit = {},
     preferencesErrorEvents: Flow<Unit> = emptyFlow()
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -281,11 +284,33 @@ fun SettingsScreen(
                     onCheckedChange = onSoundChanged
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                ToggleRow(
-                    label = stringResource(R.string.vibration_label),
-                    checked = preferences.vibrationEnabled,
-                    onCheckedChange = onVibrationChanged
+                Text(
+                    text = stringResource(R.string.vibration_label),
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    modifier = Modifier.semantics { selectableGroup() },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        VibrationIntensity.OFF to stringResource(R.string.vibration_off),
+                        VibrationIntensity.LOW to stringResource(R.string.vibration_low),
+                        VibrationIntensity.MEDIUM to stringResource(R.string.vibration_medium),
+                        VibrationIntensity.HIGH to stringResource(R.string.vibration_high)
+                    ).forEach { (intensity, label) ->
+                        ThemeChip(
+                            selected = preferences.vibrationIntensity == intensity,
+                            label = label,
+                            onClick = {
+                                onVibrationIntensityChanged(intensity)
+                                onVibrationPreview(intensity)
+                            }
+                        )
+                    }
+                }
             }
 
             SettingsCard(title = stringResource(R.string.startup_title)) {

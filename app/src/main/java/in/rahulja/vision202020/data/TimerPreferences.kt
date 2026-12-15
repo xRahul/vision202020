@@ -34,7 +34,6 @@ data class UserPreferences(
     val enforcementMode: EnforcementMode = EnforcementMode.BLOCKER_OVERLAY,
     val strictMode: Boolean = false,
     val soundEnabled: Boolean = true,
-    val vibrationEnabled: Boolean = true,
     val vibrationIntensity: VibrationIntensity = VibrationIntensity.MEDIUM,
     val appTheme: AppThemeMode = AppThemeMode.OLED_BLACK,
     val startOnBoot: Boolean = false

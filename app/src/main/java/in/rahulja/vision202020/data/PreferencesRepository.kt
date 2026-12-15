@@ -25,7 +25,6 @@ interface PreferencesRepository {
     suspend fun updateEnforcementMode(mode: EnforcementMode)
     suspend fun updateStrictMode(enabled: Boolean)
     suspend fun updateSoundEnabled(enabled: Boolean)
-    suspend fun updateVibrationEnabled(enabled: Boolean)
     suspend fun updateVibrationIntensity(intensity: VibrationIntensity)
     suspend fun updateAppTheme(theme: AppThemeMode)
     suspend fun updateStartOnBoot(enabled: Boolean)
@@ -75,7 +74,6 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
                         null
                     }
                 } ?: if (legacyVibe) VibrationIntensity.MEDIUM else VibrationIntensity.OFF
-            val vibe = vibrationIntensity != VibrationIntensity.OFF
             val themeStr = preferences[PreferencesKeys.APP_THEME] ?: AppThemeMode.OLED_BLACK.name
             val startOnBoot = preferences[PreferencesKeys.START_ON_BOOT] ?: false
 
@@ -99,7 +97,6 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
                 enforcementMode = mode,
                 strictMode = strict,
                 soundEnabled = sound,
-                vibrationEnabled = vibe,
                 vibrationIntensity = vibrationIntensity,
                 appTheme = theme,
                 startOnBoot = startOnBoot
@@ -145,14 +142,6 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
     override suspend fun updateSoundEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SOUND_ENABLED] = enabled
-        }
-    }
-
-    override suspend fun updateVibrationEnabled(enabled: Boolean) {
-        val intensity = if (enabled) VibrationIntensity.MEDIUM else VibrationIntensity.OFF
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.VIBRATION_ENABLED] = enabled
-            preferences[PreferencesKeys.VIBRATION_INTENSITY] = intensity.name
         }
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.data.VibrationIntensity
 import `in`.rahulja.vision202020.ui.settings.SettingsScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -58,7 +60,7 @@ class SettingsScreenTest {
                         strictCallCount++
                     },
                     onSoundChanged = {},
-                    onVibrationChanged = {},
+                    onVibrationIntensityChanged = {},
                     onStartOnBootChanged = {},
                     onAppThemeChanged = {},
                     onBack = {}
@@ -91,7 +93,7 @@ class SettingsScreenTest {
                     onEnforcementModeChanged = {},
                     onStrictModeChanged = {},
                     onSoundChanged = {},
-                    onVibrationChanged = {},
+                    onVibrationIntensityChanged = {},
                     onStartOnBootChanged = {},
                     onAppThemeChanged = {},
                     onBack = {},
@@ -115,7 +117,7 @@ class SettingsScreenTest {
         composeTestRule.setContent {
             var prefs by remember {
                 mutableStateOf(
-                    UserPreferences(strictMode = false, soundEnabled = true, vibrationEnabled = false, startOnBoot = true)
+                    UserPreferences(strictMode = false, soundEnabled = true, startOnBoot = true)
                 )
             }
             VisionTheme {
@@ -134,10 +136,7 @@ class SettingsScreenTest {
                         changed["sound"] = it
                         prefs = prefs.copy(soundEnabled = it)
                     },
-                    onVibrationChanged = {
-                        changed["vibration"] = it
-                        prefs = prefs.copy(vibrationEnabled = it)
-                    },
+                    onVibrationIntensityChanged = {},
                     onStartOnBootChanged = {
                         changed["boot"] = it
                         prefs = prefs.copy(startOnBoot = it)
@@ -162,24 +161,61 @@ class SettingsScreenTest {
         sound.assertIsOff()
         assertEquals(false, changed["sound"])
 
-        val vibration = toggle(R.string.vibration_label)
-        vibration.assertExists().assertIsOff()
-        vibration.performScrollTo().performClick()
-        vibration.assertIsOn()
-        assertEquals(true, changed["vibration"])
-
         val boot = toggle(R.string.start_on_boot_label)
         boot.assertExists().assertIsOn()
         boot.performScrollTo().performClick()
         boot.assertIsOff()
         assertEquals(false, changed["boot"])
 
-        for (row in listOf(strict, sound, vibration, boot)) {
+        for (row in listOf(strict, sound, boot)) {
             row.performScrollTo()
             // Test-semantics bounds are in dp.
             val bounds = row.getUnclippedBoundsInRoot()
             val heightDp = bounds.bottom - bounds.top
             assertTrue("toggle row height $heightDp must be at least 48dp", heightDp >= 48.dp)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w392dp-h1200dp-port")
+    fun vibrationIntensityChipsSelectAndPreview() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var changed: VibrationIntensity? = null
+        var previewed: VibrationIntensity? = null
+
+        composeTestRule.setContent {
+            var prefs by remember { mutableStateOf(UserPreferences()) }
+            VisionTheme {
+                SettingsScreen(
+                    preferences = prefs,
+                    onWorkDurationChanged = {},
+                    onRestDurationChanged = {},
+                    onNaturalBreakChanged = {},
+                    onSnoozeChanged = {},
+                    onEnforcementModeChanged = {},
+                    onStrictModeChanged = {},
+                    onSoundChanged = {},
+                    onVibrationIntensityChanged = {
+                        changed = it
+                        prefs = prefs.copy(vibrationIntensity = it)
+                    },
+                    onVibrationPreview = { previewed = it },
+                    onStartOnBootChanged = {},
+                    onAppThemeChanged = {},
+                    onBack = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.vibration_medium)).assertIsSelected()
+        val low = composeTestRule.onNodeWithText(context.getString(R.string.vibration_low))
+        low.performScrollTo().performClick()
+        assertEquals(VibrationIntensity.LOW, changed)
+        assertEquals(VibrationIntensity.LOW, previewed)
+        low.assertIsSelected()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.vibration_off)).performClick()
+        assertEquals(VibrationIntensity.OFF, changed)
+        assertEquals(VibrationIntensity.OFF, previewed)
     }
 }

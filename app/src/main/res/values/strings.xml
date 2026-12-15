@@ -84,6 +84,10 @@
     <string name="alerts_title">Alerts &amp; Feedback</string>
     <string name="sound_label">Sound Alerts (Soothing Chime)</string>
     <string name="vibration_label">Vibration Feedback</string>
+    <string name="vibration_off">Off</string>
+    <string name="vibration_low">Low</string>
+    <string name="vibration_medium">Medium</string>
+    <string name="vibration_high">High</string>
     <string name="startup_title">Session Automation</string>
     <string name="start_on_boot_label">Start automatically after reboot</string>
     <string name="battery_title">Battery Reliability</string>

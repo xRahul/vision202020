@@ -18,6 +18,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
 import `in`.rahulja.vision202020.data.dataStore
+import `in`.rahulja.vision202020.service.SoundAlertHelper
 import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.ui.settings.SettingsScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
@@ -72,7 +73,8 @@ class MainActivity : ComponentActivity() {
                         onEnforcementModeChanged = { viewModel.setEnforcementMode(it) },
                         onStrictModeChanged = { viewModel.setStrictMode(it) },
                         onSoundChanged = { viewModel.setSoundEnabled(it) },
-                        onVibrationChanged = { viewModel.setVibrationEnabled(it) },
+                        onVibrationIntensityChanged = { viewModel.setVibrationIntensity(it) },
+                        onVibrationPreview = { SoundAlertHelper.previewVibration(this, it) },
                         onStartOnBootChanged = { viewModel.setStartOnBoot(it) },
                         onAppThemeChanged = { viewModel.setAppTheme(it) },
                         onBack = { isSettingsOpen = false },

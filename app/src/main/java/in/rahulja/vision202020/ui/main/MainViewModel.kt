@@ -7,6 +7,7 @@ import `in`.rahulja.vision202020.data.AppThemeMode
 import `in`.rahulja.vision202020.data.EnforcementMode
 import `in`.rahulja.vision202020.data.PreferencesRepository
 import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.data.VibrationIntensity
 import `in`.rahulja.vision202020.domain.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
 import kotlinx.coroutines.CancellationException
@@ -81,7 +82,7 @@ class MainViewModel(private val repository: PreferencesRepository) : ViewModel()
 
     fun setSoundEnabled(enabled: Boolean) = updatePreference { repository.updateSoundEnabled(enabled) }
 
-    fun setVibrationEnabled(enabled: Boolean) = updatePreference { repository.updateVibrationEnabled(enabled) }
+    fun setVibrationIntensity(intensity: VibrationIntensity) = updatePreference { repository.updateVibrationIntensity(intensity) }
 
     fun setAppTheme(theme: AppThemeMode) = updatePreference { repository.updateAppTheme(theme) }
 
