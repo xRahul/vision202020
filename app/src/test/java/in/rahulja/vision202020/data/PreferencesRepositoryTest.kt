@@ -169,6 +169,15 @@ class PreferencesRepositoryTest {
     }
 
     @Test
+    fun invalidStoredIntensityWithLegacyTrueMigratesToMedium() = runTest(testDispatcher) {
+        dataStore.edit {
+            it[stringPreferencesKey("vibration_intensity")] = "BOGUS"
+            it[booleanPreferencesKey("vibration_enabled")] = true
+        }
+        assertEquals(VibrationIntensity.MEDIUM, repository.preferencesFlow.first().vibrationIntensity)
+    }
+
+    @Test
     fun validStoredIntensityWinsOverLegacy() = runTest(testDispatcher) {
         dataStore.edit {
             it[stringPreferencesKey("vibration_intensity")] = "HIGH"
