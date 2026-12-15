@@ -45,6 +45,19 @@ class TimerStatusTextTest {
     }
 
     @Test
+    fun titleLongBreakUsesFormattedTime() {
+        val longBreak = TimerStatus.RestBreak(
+            remainingSeconds = 125,
+            totalSeconds = 300,
+            breakStartedTimestampMs = 1000L,
+            isLongBreak = true
+        )
+        assertEquals("Long break: 02:05", TimerStatusText.title(context, longBreak))
+        assertEquals("Open", TimerStatusText.actionLabel(context, longBreak, strictMode = true))
+        assertEquals("Skip", TimerStatusText.actionLabel(context, longBreak, strictMode = false))
+    }
+
+    @Test
     fun titleSnoozed() {
         assertEquals("Snoozed: 04:00", TimerStatusText.title(context, snoozed))
     }

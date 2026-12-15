@@ -339,8 +339,12 @@ private fun TimerProgressCircle(
         }
 
         is TimerStatus.RestBreak -> Triple(
-            stringResource(R.string.rest_seconds_value, status.remainingSeconds),
-            stringResource(R.string.subtitle_break),
+            if (status.isLongBreak) {
+                NotificationHelper.formatTime(status.remainingSeconds)
+            } else {
+                stringResource(R.string.rest_seconds_value, status.remainingSeconds)
+            },
+            stringResource(if (status.isLongBreak) R.string.subtitle_long_break else R.string.subtitle_break),
             status.remainingSeconds.toFloat() / status.totalSeconds.coerceAtLeast(1).toFloat()
         )
 

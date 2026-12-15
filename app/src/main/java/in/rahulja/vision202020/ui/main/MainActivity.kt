@@ -76,6 +76,10 @@ class MainActivity : ComponentActivity() {
                         onVibrationIntensityChanged = { viewModel.setVibrationIntensity(it) },
                         onVibrationPreview = { SoundAlertHelper.previewVibration(this, it) },
                         onStartOnBootChanged = { viewModel.setStartOnBoot(it) },
+                        onLongBreaksEnabledChanged = { viewModel.setLongBreaksEnabled(it) },
+                        onLongBreakIntervalChanged = { viewModel.setLongBreakIntervalCycles(it) },
+                        onLongBreakDurationChanged = { viewModel.setLongBreakDurationMinutes(it) },
+                        onBreakSuggestionsChanged = { viewModel.setBreakSuggestionsEnabled(it) },
                         onAppThemeChanged = { viewModel.setAppTheme(it) },
                         onBack = { isSettingsOpen = false },
                         preferencesErrorEvents = viewModel.preferencesErrorEvents

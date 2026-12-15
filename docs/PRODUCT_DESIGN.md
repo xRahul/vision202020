@@ -62,10 +62,13 @@ Two enforcement modes (user choice in Settings):
 | **Notification Only** | High-priority break notification with full-screen intent. Tap → `BreakActivity` (lock screen). Same strict-mode rules. |
 
 **Break screen elements:**
-- Circular countdown (20 sec default)
+- Circular countdown (20 sec default; long breaks show `MM:SS`)
+- Fixed 20-20-20 guidance plus one rotating short suggestion when Break Suggestions is on; long breaks show an idea title and body (or a generic fallback when suggestions are off)
 - **Skip** (or hold-to-skip) → completes break, starts next work cycle
 - **Snooze** (5 min default) → dismisses break, schedules new break after snooze
 - **Strict mode badge** when enabled
+
+**Long breaks (default OFF):** when enabled, every `longBreakIntervalCycles` cycles (2–6, default 3) is a long break lasting `longBreakDurationMinutes` minutes (1–15, default 5). Snoozing keeps the pending break type; disabling long breaks converts a snoozed long break to short, while an active long break finishes as long. Start, reset, stop, and natural breaks reset the cycle counter.
 
 ### 3.4 Natural Break Detection
 
@@ -90,7 +93,11 @@ All settings persist immediately (DataStore), apply to running session via `engi
 | Setting | Range | Default | Effect |
 |---------|-------|---------|--------|
 | Work duration | 10–30 min | 20 | Cycle length |
-| Rest duration | 15–60 sec | 20 | Break length |
+| Rest duration | 15–60 sec | 20 | Short break length |
+| Long breaks | On/Off | Off | Enable periodic longer breaks |
+| Long break interval | 2–6 cycles | 3 | Short breaks before a long break |
+| Long break duration | 1–15 min | 5 | Long break length |
+| Break suggestions | On/Off | On | Show rotating tip/idea during breaks |
 | Natural break threshold | 2–15 min | 5 | Screen-off time to count as break |
 | Snooze duration | 1–10 min | 5 | Delay before next break |
 | Enforcement mode | Blocker Overlay / Notification Only | Blocker Overlay | How break UI appears |
@@ -119,7 +126,7 @@ All settings persist immediately (DataStore), apply to running session via `engi
 | **Idle** | Gray circle, "Ready to start", large **Start** button | Start |
 | **Working** | Primary color circle, countdown, progress ring | Pause, Take Break, Reset, Stop |
 | **Working (paused)** | Amber circle, "Paused", time frozen | Resume, Take Break, Reset, Stop |
-| **Break** | Red circle, break countdown | Skip (or hold), Snooze |
+| **Break** | Red circle, break countdown (long break shows "Long Break" and `MM:SS`) | Skip (or hold), Snooze |
 | **Snoozed** | Blue circle, snooze countdown | Take Break, Stop |
 
 ### 4.3 Break Screen (Overlay / Activity)
@@ -195,6 +202,10 @@ All settings persist immediately (DataStore), apply to running session via `engi
 |-----------|-----|-----|---------|-----------|
 | Work duration | 10 min | 30 min | 20 min | DataStore |
 | Rest duration | 15 sec | 60 sec | 20 sec | DataStore |
+| Long breaks enabled | — | — | Off | DataStore |
+| Long break interval | 2 cycles | 6 cycles | 3 cycles | DataStore |
+| Long break duration | 1 min | 15 min | 5 min | DataStore |
+| Break suggestions | — | — | On | DataStore |
 | Natural break | 2 min | 15 min | 5 min | DataStore |
 | Snooze | 1 min | 10 min | 5 min | DataStore |
 | Strict mode | — | — | Off | DataStore |

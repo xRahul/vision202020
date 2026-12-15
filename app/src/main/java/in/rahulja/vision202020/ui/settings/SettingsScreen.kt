@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selectableGroup
@@ -80,6 +81,10 @@ fun SettingsScreen(
     onAppThemeChanged: (AppThemeMode) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongBreaksEnabledChanged: (Boolean) -> Unit = {},
+    onLongBreakIntervalChanged: (Int) -> Unit = {},
+    onLongBreakDurationChanged: (Int) -> Unit = {},
+    onBreakSuggestionsChanged: (Boolean) -> Unit = {},
     onVibrationPreview: (VibrationIntensity) -> Unit = {},
     preferencesErrorEvents: Flow<Unit> = emptyFlow()
 ) {
@@ -228,6 +233,76 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            SettingsCard(title = stringResource(R.string.long_break_title)) {
+                ToggleRow(
+                    label = stringResource(R.string.long_break_label),
+                    checked = preferences.longBreaksEnabled,
+                    onCheckedChange = onLongBreaksEnabledChanged
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.long_break_body),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp
+                )
+                if (preferences.longBreaksEnabled) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        stringResource(R.string.long_break_interval_label),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(2, 3, 4, 5, 6).filter { it in PreferenceLimits.LONG_BREAK_INTERVAL_CYCLES }.forEach { cycles ->
+                            ThemeChip(
+                                selected = preferences.longBreakIntervalCycles == cycles,
+                                label = pluralStringResource(R.plurals.long_interval_cycles, cycles, cycles),
+                                onClick = { onLongBreakIntervalChanged(cycles) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        stringResource(R.string.long_break_duration_label),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(2, 3, 5, 10).filter { it in PreferenceLimits.LONG_BREAK_DURATION_MINUTES }.forEach { mins ->
+                            ThemeChip(
+                                selected = preferences.longBreakDurationMinutes == mins,
+                                label = stringResource(R.string.duration_minutes_short, mins),
+                                onClick = { onLongBreakDurationChanged(mins) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsCard(title = stringResource(R.string.break_suggestions_title)) {
+                ToggleRow(
+                    label = stringResource(R.string.break_suggestions_label),
+                    checked = preferences.breakSuggestionsEnabled,
+                    onCheckedChange = onBreakSuggestionsChanged
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.break_suggestions_body),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp
+                )
             }
 
             SettingsCard(title = stringResource(R.string.enforcement_title)) {

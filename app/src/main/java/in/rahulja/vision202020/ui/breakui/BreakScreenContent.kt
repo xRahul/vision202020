@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.rahulja.vision202020.R
+import `in`.rahulja.vision202020.service.NotificationHelper
 import `in`.rahulja.vision202020.ui.spokenTimeRemaining
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -88,7 +89,11 @@ fun BreakScreenContent(
     modifier: Modifier = Modifier,
     totalSeconds: Int = 20,
     strictMode: Boolean = false,
-    snoozeMinutes: Int = 5
+    snoozeMinutes: Int = 5,
+    isLongBreak: Boolean = false,
+    suggestionTitle: String? = null,
+    suggestionText: String? = null,
+    showSuggestion: Boolean = true
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "breathing")
     val scale by infiniteTransition.animateFloat(
@@ -133,6 +138,10 @@ fun BreakScreenContent(
                 remainingSeconds = remainingSeconds,
                 strictMode = strictMode,
                 snoozeMinutes = snoozeMinutes,
+                isLongBreak = isLongBreak,
+                suggestionTitle = suggestionTitle,
+                suggestionText = suggestionText,
+                showSuggestion = showSuggestion,
                 isHoldingToSkip = isHoldingToSkip,
                 onHoldingChanged = { isHoldingToSkip = it },
                 onSkip = onSkip,
@@ -146,6 +155,10 @@ fun BreakScreenContent(
                 remainingSeconds = remainingSeconds,
                 strictMode = strictMode,
                 snoozeMinutes = snoozeMinutes,
+                isLongBreak = isLongBreak,
+                suggestionTitle = suggestionTitle,
+                suggestionText = suggestionText,
+                showSuggestion = showSuggestion,
                 isHoldingToSkip = isHoldingToSkip,
                 onHoldingChanged = { isHoldingToSkip = it },
                 onSkip = onSkip,
@@ -163,6 +176,10 @@ private fun BreakScreenLandscapeContent(
     remainingSeconds: Int,
     strictMode: Boolean,
     snoozeMinutes: Int,
+    isLongBreak: Boolean,
+    suggestionTitle: String?,
+    suggestionText: String?,
+    showSuggestion: Boolean,
     isHoldingToSkip: Boolean,
     onHoldingChanged: (Boolean) -> Unit,
     onSkip: () -> Unit,
@@ -198,7 +215,7 @@ private fun BreakScreenLandscapeContent(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = stringResource(R.string.break_rest_eyes),
+                    text = stringResource(if (isLongBreak) R.string.break_long_title else R.string.break_rest_eyes),
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -207,11 +224,12 @@ private fun BreakScreenLandscapeContent(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = stringResource(R.string.break_guidance),
-                fontSize = 13.sp,
-                color = Color(0xFF94A3B8),
-                textAlign = TextAlign.Center,
+            BreakGuidanceText(
+                isLongBreak = isLongBreak,
+                suggestionTitle = suggestionTitle,
+                suggestionText = suggestionText,
+                showSuggestion = showSuggestion,
+                bodyFontSize = 13.sp,
                 lineHeight = 18.sp
             )
 
@@ -238,10 +256,11 @@ private fun BreakScreenLandscapeContent(
                 scale = scale,
                 progress = progress,
                 remainingSeconds = remainingSeconds,
+                isLongBreak = isLongBreak,
                 size = 160.dp,
                 haloSize = 140.dp,
                 indicatorSize = 135.dp,
-                numberTextSize = 38.sp
+                numberTextSize = if (isLongBreak) 32.sp else 38.sp
             )
         }
     }
@@ -255,6 +274,10 @@ private fun BreakScreenPortraitContent(
     remainingSeconds: Int,
     strictMode: Boolean,
     snoozeMinutes: Int,
+    isLongBreak: Boolean,
+    suggestionTitle: String?,
+    suggestionText: String?,
+    showSuggestion: Boolean,
     isHoldingToSkip: Boolean,
     onHoldingChanged: (Boolean) -> Unit,
     onSkip: () -> Unit,
@@ -281,7 +304,7 @@ private fun BreakScreenPortraitContent(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = stringResource(R.string.break_rest_eyes),
+            text = stringResource(if (isLongBreak) R.string.break_long_title else R.string.break_rest_eyes),
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White
@@ -289,27 +312,29 @@ private fun BreakScreenPortraitContent(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        Text(
-            text = stringResource(R.string.break_guidance),
-            fontSize = 16.sp,
-            color = Color(0xFF94A3B8),
-            textAlign = TextAlign.Center,
+        BreakGuidanceText(
+            isLongBreak = isLongBreak,
+            suggestionTitle = suggestionTitle,
+            suggestionText = suggestionText,
+            showSuggestion = showSuggestion,
+            bodyFontSize = 16.sp,
             lineHeight = 22.sp
         )
 
-        Spacer(modifier = Modifier.height(36.dp))
+        Spacer(modifier = Modifier.height(if (isLongBreak) 24.dp else 36.dp))
 
         BreakCountdownCircle(
             scale = scale,
             progress = progress,
             remainingSeconds = remainingSeconds,
+            isLongBreak = isLongBreak,
             size = 220.dp,
             haloSize = 190.dp,
             indicatorSize = 180.dp,
-            numberTextSize = 52.sp
+            numberTextSize = if (isLongBreak) 44.sp else 52.sp
         )
 
-        Spacer(modifier = Modifier.height(40.dp))
+        Spacer(modifier = Modifier.height(if (isLongBreak) 24.dp else 40.dp))
 
         BreakActionButtons(
             strictMode = strictMode,
@@ -323,10 +348,67 @@ private fun BreakScreenPortraitContent(
 }
 
 @Composable
+private fun BreakGuidanceText(
+    isLongBreak: Boolean,
+    suggestionTitle: String?,
+    suggestionText: String?,
+    showSuggestion: Boolean,
+    bodyFontSize: TextUnit,
+    lineHeight: TextUnit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!isLongBreak) {
+            Text(
+                text = stringResource(R.string.break_guidance),
+                fontSize = bodyFontSize,
+                color = Color(0xFF94A3B8),
+                textAlign = TextAlign.Center,
+                lineHeight = lineHeight
+            )
+            if (showSuggestion && !suggestionText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = suggestionText,
+                    fontSize = bodyFontSize,
+                    color = Color(0xFFCBD5E1),
+                    textAlign = TextAlign.Center,
+                    lineHeight = lineHeight
+                )
+            }
+        } else if (showSuggestion && !suggestionTitle.isNullOrBlank() && !suggestionText.isNullOrBlank()) {
+            Text(
+                text = suggestionTitle,
+                fontSize = (bodyFontSize.value + 2).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = suggestionText,
+                fontSize = bodyFontSize,
+                color = Color(0xFFCBD5E1),
+                textAlign = TextAlign.Center,
+                lineHeight = lineHeight
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.break_long_fallback),
+                fontSize = bodyFontSize,
+                color = Color(0xFF94A3B8),
+                textAlign = TextAlign.Center,
+                lineHeight = lineHeight
+            )
+        }
+    }
+}
+
+@Composable
 private fun BreakCountdownCircle(
     scale: Float,
     progress: Float,
     remainingSeconds: Int,
+    isLongBreak: Boolean,
     size: Dp,
     haloSize: Dp,
     indicatorSize: Dp,
@@ -370,14 +452,14 @@ private fun BreakCountdownCircle(
             }
         ) {
             Text(
-                text = "$remainingSeconds",
+                text = if (isLongBreak) NotificationHelper.formatTime(remainingSeconds) else "$remainingSeconds",
                 fontSize = numberTextSize,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White,
                 maxLines = 1
             )
             Text(
-                text = stringResource(R.string.break_seconds),
+                text = stringResource(if (isLongBreak) R.string.break_remaining else R.string.break_seconds),
                 fontSize = 14.sp,
                 color = Color(0xFF64748B)
             )

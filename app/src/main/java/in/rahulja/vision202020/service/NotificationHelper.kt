@@ -77,11 +77,19 @@ class NotificationHelper(private val context: Context) {
                 }
             }
 
-            is TimerStatus.RestBreak -> Triple(
-                context.getString(R.string.notif_title_break),
-                context.getString(R.string.notif_content_break, formatTime(status.remainingSeconds)),
-                true
-            )
+            is TimerStatus.RestBreak -> if (status.isLongBreak) {
+                Triple(
+                    context.getString(R.string.notif_title_long_break),
+                    context.getString(R.string.notif_content_long_break, formatTime(status.remainingSeconds)),
+                    true
+                )
+            } else {
+                Triple(
+                    context.getString(R.string.notif_title_break),
+                    context.getString(R.string.notif_content_break, formatTime(status.remainingSeconds)),
+                    true
+                )
+            }
 
             is TimerStatus.Snoozed -> Triple(
                 context.getString(R.string.notif_title_snoozed),
@@ -145,7 +153,9 @@ class NotificationHelper(private val context: Context) {
                 if (!strictMode) {
                     builder.addAction(
                         android.R.drawable.ic_menu_view,
-                        context.getString(R.string.action_looked_away),
+                        context.getString(
+                            if (status.isLongBreak) R.string.action_break_done else R.string.action_looked_away
+                        ),
                         servicePendingIntent(7, VisionTimerService.ACTION_COMPLETE_BREAK)
                     )
                 }
@@ -195,14 +205,22 @@ class NotificationHelper(private val context: Context) {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID_BREAK)
             .setSmallIcon(R.drawable.ic_stat_vision)
-            .setContentTitle(context.getString(R.string.break_alert_title))
+            .setContentTitle(
+                context.getString(
+                    if (status.isLongBreak) R.string.break_alert_long_title else R.string.break_alert_title
+                )
+            )
             .setContentText(
                 context.getString(
-                    R.string.notif_content_break,
+                    if (status.isLongBreak) R.string.notif_content_long_break else R.string.notif_content_break,
                     formatTime(status.remainingSeconds)
                 )
             )
-            .setSubText(context.getString(R.string.break_alert_content))
+            .setSubText(
+                context.getString(
+                    if (status.isLongBreak) R.string.break_alert_long_content else R.string.break_alert_content
+                )
+            )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setSilent(!preferences.soundEnabled)
@@ -218,7 +236,9 @@ class NotificationHelper(private val context: Context) {
         if (!preferences.strictMode) {
             builder.addAction(
                 android.R.drawable.ic_menu_view,
-                context.getString(R.string.action_looked_away),
+                context.getString(
+                    if (status.isLongBreak) R.string.action_break_done else R.string.action_looked_away
+                ),
                 servicePendingIntent(7, VisionTimerService.ACTION_COMPLETE_BREAK)
             )
         }

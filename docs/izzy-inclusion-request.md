@@ -27,13 +27,14 @@ License: GPL-3.0-or-later
 Release: https://github.com/xRahul/vision202020/releases/latest
 
 Summary:
-Prevent digital eye strain with the science-backed 20-20-20 rule. 100% offline.
+Gentle 20-20-20 eye rest reminders. 100% offline.
 
 Description:
 Vision 20-20-20 is an offline Android eye-rest timer. Every 20 minutes of screen
 time it asks you to look at an object 20 feet away for 20 seconds. The work
-session stays free of overlays; only the 20-second break uses a full-screen
-guided rest screen.
+session stays free of overlays; only the break uses a full-screen guided rest
+screen. Breaks can show a short rotating rest suggestion, and optional long
+breaks (off by default) can add a longer rest every few cycles.
 
 - No INTERNET permission, no analytics, no ads.
 - Screen-aware timer that pauses when the device locks.

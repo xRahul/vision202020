@@ -169,9 +169,18 @@ class VisionTimerService : Service() {
                     }
                     .collect { prefs ->
                         val enforcementChanged = prefs.enforcementMode != currentPrefs.enforcementMode
+                        val breakPresentationChanged = prefs.strictMode != currentPrefs.strictMode ||
+                            prefs.snoozeMinutes != currentPrefs.snoozeMinutes ||
+                            prefs.appTheme != currentPrefs.appTheme ||
+                            prefs.breakSuggestionsEnabled != currentPrefs.breakSuggestionsEnabled
                         currentPrefs = prefs
-                        engine.updatePreferences(prefs)
-                        if (enforcementChanged) handleStateChange(engine.state.value)
+                        val snapshotChanged = engine.updatePreferences(prefs)
+                        if (snapshotChanged && engine.isSessionActive) saveSessionSnapshot(engine.state.value)
+                        if (enforcementChanged ||
+                            (breakPresentationChanged && engine.state.value is TimerStatus.RestBreak)
+                        ) {
+                            handleStateChange(engine.state.value)
+                        }
                     }
             }.onFailure { Log.w(TAG, "Preferences read failed; applying strict-safe preferences", it) }
         }
@@ -209,7 +218,10 @@ class VisionTimerService : Service() {
             status = status,
             isSessionActive = engine.isSessionActive,
             bootCount = currentBootCount(),
-            screenOffAtMs = engine.screenOffAtMs
+            screenOffAtMs = engine.screenOffAtMs,
+            shortBreaksSinceLongBreak = engine.shortBreaksSinceLongBreak,
+            lastShortIdeaId = engine.lastShortIdeaId,
+            lastLongIdeaId = engine.lastLongIdeaId
         )
         applicationScope.launch(SessionWriteLane.dispatcher) {
             runCatchingCancellable { sessionStore.save(snapshot) }
@@ -539,10 +551,9 @@ class VisionTimerService : Service() {
                 return@launch
             }
             engine.restore(snapshot)
-            if (prefs != null) {
-                currentPrefs = prefs
-                engine.updatePreferences(prefs)
-            }
+            if (prefs != null) currentPrefs = prefs
+            engine.updatePreferences(currentPrefs)
+            if (engine.isSessionActive) saveSessionSnapshot(engine.state.value)
             syncInteractiveState()
             if (!startForegroundServiceWithNotification()) return@launch
             startTickerIfRunning()
@@ -552,7 +563,7 @@ class VisionTimerService : Service() {
 
     private fun timerNotificationKey(status: TimerStatus): String = when (status) {
         is TimerStatus.Working -> "W:${status.remainingSeconds}:${status.pauseReason}"
-        is TimerStatus.RestBreak -> "R:${status.remainingSeconds}"
+        is TimerStatus.RestBreak -> "R:${if (status.isLongBreak) "L" else "S"}:${status.remainingSeconds}"
         is TimerStatus.Snoozed -> "S:${status.remainingSeconds}"
         is TimerStatus.Idle -> "I"
     }
@@ -564,7 +575,7 @@ class VisionTimerService : Service() {
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // Only rebuild the timer notification when its content changes.
-        val key = timerNotificationKey(status) + currentPrefs.strictMode
+        val key = timerNotificationKey(status) + currentPrefs.strictMode + ":" + currentPrefs.snoozeMinutes
         if (key != lastTimerNotificationKey) {
             lastTimerNotificationKey = key
             val notification =
@@ -594,6 +605,9 @@ class VisionTimerService : Service() {
                         strictMode = currentPrefs.strictMode,
                         snoozeMinutes = currentPrefs.snoozeMinutes,
                         appTheme = currentPrefs.appTheme,
+                        isLongBreak = status.isLongBreak,
+                        ideaId = status.ideaId,
+                        showSuggestion = currentPrefs.breakSuggestionsEnabled,
                         onSkip = { if (!sessionStopped) completeBreakGated(fromBreakUi = true) },
                         onSnooze = { engine.snooze(currentPrefs.snoozeMinutes * 60) }
                     )

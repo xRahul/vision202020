@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -24,6 +25,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import `in`.rahulja.vision202020.data.AppThemeMode
+import `in`.rahulja.vision202020.ui.breakui.BreakIdeaText
 import `in`.rahulja.vision202020.ui.breakui.BreakScreenContent
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +60,9 @@ class OverlayManager(private val context: Context) {
     internal val strictModeFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
     internal val snoozeMinutesFlow: MutableStateFlow<Int> = MutableStateFlow(5)
     internal val appThemeFlow: MutableStateFlow<AppThemeMode> = MutableStateFlow(AppThemeMode.OLED_BLACK)
+    internal val isLongBreakFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    internal val ideaIdFlow: MutableStateFlow<String?> = MutableStateFlow(null)
+    internal val showSuggestionFlow: MutableStateFlow<Boolean> = MutableStateFlow(true)
 
     internal var currentLayoutParams: WindowManager.LayoutParams? = null
         private set
@@ -73,6 +78,9 @@ class OverlayManager(private val context: Context) {
         strictMode: Boolean = false,
         snoozeMinutes: Int = 5,
         appTheme: AppThemeMode = AppThemeMode.OLED_BLACK,
+        isLongBreak: Boolean = false,
+        ideaId: String? = null,
+        showSuggestion: Boolean = true,
         onSkip: () -> Unit,
         onSnooze: () -> Unit
     ) {
@@ -81,6 +89,9 @@ class OverlayManager(private val context: Context) {
         snoozeMinutesFlow.value = snoozeMinutes
         appThemeFlow.value = appTheme
         totalSecondsFlow.value = totalSeconds
+        isLongBreakFlow.value = isLongBreak
+        ideaIdFlow.value = ideaId
+        showSuggestionFlow.value = showSuggestion
 
         // If already showing, verify the overlay is still valid (permission not revoked, view
         // still attached). A detached window would suppress the notification fallback for the
@@ -128,12 +139,28 @@ class OverlayManager(private val context: Context) {
                 val strictMode by strictModeFlow.collectAsStateWithLifecycle()
                 val snoozeMinutes by snoozeMinutesFlow.collectAsStateWithLifecycle()
                 val overlayTotalSeconds by totalSecondsFlow.collectAsStateWithLifecycle()
+                val isLongBreak by isLongBreakFlow.collectAsStateWithLifecycle()
+                val ideaId by ideaIdFlow.collectAsStateWithLifecycle()
+                val showSuggestion by showSuggestionFlow.collectAsStateWithLifecycle()
+                val shortRes = BreakIdeaText.shortResourceId(ideaId)
+                val longTitleRes = BreakIdeaText.longTitleResourceId(ideaId)
+                val longBodyRes = BreakIdeaText.longBodyResourceId(ideaId)
+                val suggestionTitle = if (isLongBreak && longTitleRes != null) stringResource(longTitleRes) else null
+                val suggestionText = if (isLongBreak) {
+                    if (longBodyRes != null) stringResource(longBodyRes) else null
+                } else {
+                    if (shortRes != null) stringResource(shortRes) else null
+                }
                 VisionTheme(appTheme = appTheme) {
                     BreakScreenContent(
                         remainingSeconds = remainingSeconds,
                         totalSeconds = overlayTotalSeconds,
                         strictMode = strictMode,
                         snoozeMinutes = snoozeMinutes,
+                        isLongBreak = isLongBreak,
+                        suggestionTitle = suggestionTitle,
+                        suggestionText = suggestionText,
+                        showSuggestion = showSuggestion,
                         onSkip = {
                             dismissOverlay()
                             onSkip()

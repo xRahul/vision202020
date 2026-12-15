@@ -10,8 +10,8 @@ Represents the current state of the 20-20-20 timer. Four concrete states:
 |-------|--------|-------------|
 | `Idle` | — | Timer not running; no session active |
 | `Working` | `remainingSeconds: Int`, `elapsedSeconds: Int`, `totalSeconds: Int`, `pauseReason: PauseReason`, `deadlineTimestampMs: Long`, `remainingAtPauseMs: Long` | Active work period counting down |
-| `RestBreak` | `remainingSeconds: Int`, `totalSeconds: Int`, `breakStartedTimestampMs: Long` | 20-second rest break counting down |
-| `Snoozed` | `remainingSeconds: Int`, `totalSeconds: Int`, `deadlineTimestampMs: Long` | Break deferred; will resume after snooze duration |
+| `RestBreak` | `remainingSeconds: Int`, `totalSeconds: Int`, `breakStartedTimestampMs: Long`, `isLongBreak: Boolean = false`, `ideaId: String? = null` | Short or long rest break counting down; `ideaId` selects localized suggestion copy |
+| `Snoozed` | `remainingSeconds: Int`, `totalSeconds: Int`, `deadlineTimestampMs: Long`, `isLongBreak: Boolean = false` | Break deferred; `isLongBreak` remembers the pending break type |
 
 ### PauseReason (Enum)
 
@@ -30,7 +30,10 @@ data class SessionSnapshot(
     val status: TimerStatus,
     val isSessionActive: Boolean,
     val bootCount: Int,
-    val screenOffAtMs: Long
+    val screenOffAtMs: Long,
+    val shortBreaksSinceLongBreak: Int = 0,
+    val lastShortIdeaId: String? = null,
+    val lastLongIdeaId: String? = null
 )
 ```
 
@@ -40,6 +43,9 @@ data class SessionSnapshot(
 | `isSessionActive` | `Boolean` | True if a 20-20-20 session is in progress |
 | `bootCount` | `Int` | `Settings.Global.BOOT_COUNT` at save time (`-1` if unavailable); scopes the snapshot to one boot |
 | `screenOffAtMs` | `Long` | `elapsedRealtime` at screen-off (`0` = screen on); used for auto-resume logic |
+| `shortBreaksSinceLongBreak` | `Int` | Completed short breaks since the last long break (`0..5`) |
+| `lastShortIdeaId` | `String?` | Last short suggestion ID; prevents an immediate repeat after restore |
+| `lastLongIdeaId` | `String?` | Last long idea ID; prevents an immediate repeat after restore |
 
 ### UserPreferences
 
@@ -56,7 +62,11 @@ data class UserPreferences(
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val appTheme: AppThemeMode = AppThemeMode.OLED_BLACK,
-    val startOnBoot: Boolean = false
+    val startOnBoot: Boolean = false,
+    val longBreaksEnabled: Boolean = false,
+    val longBreakIntervalCycles: Int = 3,
+    val longBreakDurationMinutes: Int = 5,
+    val breakSuggestionsEnabled: Boolean = true
 )
 ```
 
@@ -72,23 +82,27 @@ data class UserPreferences(
 | `vibrationEnabled` | true | — |
 | `appTheme` | OLED_BLACK | `LIGHT`, `DARK`, `OLED_BLACK` |
 | `startOnBoot` | false | — |
+| `longBreaksEnabled` | false | On/Off |
+| `longBreakIntervalCycles` | 3 | 2–6 |
+| `longBreakDurationMinutes` | 5 | 1–15 |
+| `breakSuggestionsEnabled` | true | On/Off |
 
 ### SessionSnapshotCodec
 
 Encodes/decodes `SessionSnapshot` to/from `String` for `DataStore` storage.
 
-- **Format**: Pipe-delimited v2 string: `2|<active 0/1>|<bootCount>|<screenOffAtMs>|<body>` (`SessionSnapshotCodec.VERSION = "2"`)
+- **Format**: Pipe-delimited v3 string: `3|<active 0/1>|<bootCount>|<screenOffAtMs>|<shortBreakCount>|<lastShortIdeaId>|<lastLongIdeaId>|<body>` (`SessionSnapshotCodec.VERSION = "3"`)
 - **Key**: `active_session_snapshot`
-- **Version field**: Leading `2`; `decode()` rejects any other version (returns `null`)
+- **Version field**: Leading `3`; `decode()` rejects any other version (returns `null`). Null IDs use `-`.
 
-**Body formats** (colon-joined after the fourth `|`):
+**Body formats** (colon-joined after the seventh `|`):
 
 | Body | State | Fields |
 |------|-------|--------|
 | `I` | `Idle` | — |
 | `W:<remainingSeconds>:<elapsedSeconds>:<totalSeconds>:<pauseReason>:<deadlineTimestampMs>:<remainingAtPauseMs>` | `Working` | As listed |
-| `R:<remainingSeconds>:<totalSeconds>:<breakStartedTimestampMs>` | `RestBreak` | As listed |
-| `S:<remainingSeconds>:<totalSeconds>:<deadlineTimestampMs>` | `Snoozed` | As listed |
+| `R:<remainingSeconds>:<totalSeconds>:<breakStartedTimestampMs>:<S/L>:<ideaId>` | `RestBreak` | Short (`S`) total `15..60`, long (`L`) total `60..900` |
+| `S:<remainingSeconds>:<totalSeconds>:<deadlineTimestampMs>:<S/L>` | `Snoozed` | Pending break type |
 
 ---
 
@@ -130,17 +144,18 @@ stateDiagram-v2
 |------------|---------|----------|--------|
 | `Idle` | `start()` | `Working` | Initialize `totalSeconds = workDurationMinutes * 60`, `deadlineTimestampMs = elapsedRealtime() + totalSeconds * 1000` |
 | `Working` | Tick (1s) | `Working` | Recompute from deadline: `remainingSeconds = ceil((deadlineTimestampMs − now) / 1000)`, `elapsedSeconds = totalSeconds − remainingSeconds` |
-| `Working` | `remainingSeconds == 0` | `RestBreak` | `totalSeconds = restDurationSeconds`, `breakStartedTimestampMs = now` (elapsedRealtime) |
+| `Working` | `remainingSeconds == 0` | `RestBreak` | Due type by `longBreaksEnabled && shortBreakCount + 1 >= interval`; `totalSeconds` = matching duration; selects `ideaId`; `breakStartedTimestampMs = now` (elapsedRealtime) |
 | `Working` | `pause(MANUAL)` | `Working` (paused) | `pauseReason = MANUAL`, `remainingAtPauseMs = deadlineTimestampMs − now` (a duration, ≥ 0) |
 | `Working` | `pause(SCREEN_OFF)` | `Working` (paused) | `pauseReason = SCREEN_OFF`, `remainingAtPauseMs = deadlineTimestampMs − now`, `screenOffAtMs = now` (elapsedRealtime) |
 | `Working` (paused) | `resume()` | `Working` | `pauseReason = NONE`, recalculate `deadlineTimestampMs = now + remainingAtPauseMs` |
 | `Working` | `stop()` | `Idle` | Clear snapshot, `isSessionActive = false` |
+| `Working` | `triggerBreak()` | `RestBreak` | Long due when `longBreaksEnabled && shortBreakCount + 1 >= interval`; new break selects `ideaId` from short/long catalog |
 | `RestBreak` | Tick (1s) | `RestBreak` | Recompute: `remainingSeconds = totalSeconds − ((now − breakStartedTimestampMs) / 1000)` |
-| `RestBreak` | `remainingSeconds == 0` | `Working` | New work cycle: `totalSeconds = workDurationMinutes * 60` |
-| `RestBreak` | `snooze()` | `Snoozed` | `remainingSeconds = totalSeconds = snoozeMinutes * 60`, `deadlineTimestampMs = now + snoozeMinutes * 60 * 1000` (snooze is allowed from any active state, no state gate beyond session-active) |
+| `RestBreak` | `remainingSeconds == 0` | `Working` | Long resets counter to 0; short increments counter (clamped to `interval - 1`); new work cycle |
+| `RestBreak` | `snooze()` | `Snoozed` | `remainingSeconds = totalSeconds = snoozeMinutes * 60`, `deadlineTimestampMs = now + snoozeMinutes * 60 * 1000`, `isLongBreak = current.isLongBreak` (snooze is allowed from any active state, no state gate beyond session-active) |
 | `RestBreak` | `completeBreak()` | `Working` | Immediate next work cycle (fresh `Working`; `SCREEN_OFF`-paused if the screen is currently off) |
 | `RestBreak` | `stop()` | `Idle` | Clear snapshot |
-| `Snoozed` | `deadlineTimestampMs reached` | `RestBreak` | Fresh break via `triggerBreak()`: `remainingSeconds = totalSeconds = restDurationSeconds` (not the snooze total) |
+| `Snoozed` | `deadlineTimestampMs reached` | `RestBreak` | Fresh break via `triggerBreak()` keeping `Snoozed.isLongBreak` (or short if long breaks disabled); remaining/total uses the matching duration, not the snooze total |
 | `Snoozed` | `stop()` | `Idle` | Clear snapshot |
 
 ### Pseudocode: Core Transition Logic
@@ -165,10 +180,12 @@ fun TimerStateMachine.transition(
     is Working -> when (event) {
         is Tick -> {
             val remainingMs = current.deadlineTimestampMs - now // now = SystemClock.elapsedRealtime()
-            if (remainingMs <= 0L) RestBreak(
-                remainingSeconds = prefs.restDurationSeconds,
-                totalSeconds = prefs.restDurationSeconds,
-                breakStartedTimestampMs = now
+            if (remainingMs <= 0L) RestBreak( // triggerBreak(): long due when enabled && count + 1 >= interval
+                remainingSeconds = if (isLong) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds,
+                totalSeconds = if (isLong) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds,
+                breakStartedTimestampMs = now,
+                isLongBreak = isLong,
+                ideaId = picker.next(isLong)
             ) else current.copy(
                 remainingSeconds = ceilSeconds(remainingMs),
                 elapsedSeconds = (current.totalSeconds - ceilSeconds(remainingMs)).coerceAtLeast(0)
@@ -201,17 +218,20 @@ fun TimerStateMachine.transition(
         is Snooze -> Snoozed(
             remainingSeconds = prefs.snoozeMinutes * 60,
             totalSeconds = prefs.snoozeMinutes * 60,
-            deadlineTimestampMs = now + prefs.snoozeMinutes * 60 * 1000L
+            deadlineTimestampMs = now + prefs.snoozeMinutes * 60 * 1000L,
+            isLongBreak = current.isLongBreak
         )
         is CompleteBreak -> Working(/* new cycle; SCREEN_OFF-paused if screen off */)
         is Stop -> Idle
         else -> current
     }
     is Snoozed -> when (event) {
-        is SnoozeExpired -> RestBreak( // triggerBreak(): fresh full break
-            remainingSeconds = prefs.restDurationSeconds,
-            totalSeconds = prefs.restDurationSeconds,
-            breakStartedTimestampMs = now
+        is SnoozeExpired -> RestBreak( // triggerBreak(): fresh break of the pending type
+            remainingSeconds = if (current.isLongBreak && prefs.longBreaksEnabled) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds,
+            totalSeconds = if (current.isLongBreak && prefs.longBreaksEnabled) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds,
+            breakStartedTimestampMs = now,
+            isLongBreak = current.isLongBreak && prefs.longBreaksEnabled,
+            ideaId = picker.next(current.isLongBreak && prefs.longBreaksEnabled)
         )
         is Stop -> Idle
         else -> current
@@ -250,21 +270,21 @@ fun TimerStateMachine.transition(
 
 ### Cross-Entity Invariants
 
-1. `SessionSnapshot.status.totalSeconds` must equal corresponding preference (`workDurationMinutes * 60` or `restDurationSeconds`) at transition time
-2. `UserPreferences` changes apply **immediately**: `updatePreferences()` re-anchors the current `Working` cycle (a work-duration reduction past the new total triggers a break at once) and the current `RestBreak` (a rest-duration reduction can complete the break at once); applied live by the service
+1. `SessionSnapshot.status.totalSeconds` must equal corresponding preference (`workDurationMinutes * 60`, `restDurationSeconds`, or `longBreakDurationMinutes * 60` for long breaks) at transition time
+2. `UserPreferences` changes apply **immediately**: `updatePreferences()` re-anchors the current `Working` cycle and the active `RestBreak` using only the matching break duration (short vs long); disabling long breaks converts a snoozed long break to short, while an active long break finishes as long; counter normalizes to `0` when disabled or `0..interval-1` when enabled
 3. `strictMode` gates break-skip completion (hold-to-skip) independently of `enforcementMode`, which only selects overlay vs notification-only delivery
 
 ---
 
 ## Serialization
 
-### SessionSnapshot → DataStore (pipe format v2)
+### SessionSnapshot → DataStore (pipe format v3)
 
 ```
-2|1|3|0|W:1140:60:1200:NONE:123456789:0
+3|1|3|0|2|distance_farthest|-|W:1140:60:1200:NONE:123456789:0
 ```
 
-Header fields: version (`2`), active flag (`1`/`0`), `bootCount`, `screenOffAtMs`. The body is one of `I`, `W:...`, `R:...`, or `S:...` (see SessionSnapshotCodec above). Example: an active `Working` snapshot (`remainingSeconds=1140`, `elapsedSeconds=60`, `totalSeconds=1200`, `pauseReason=NONE`) saved at boot count `3` with the screen on (`screenOffAtMs=0`).
+Header fields: version (`3`), active flag (`1`/`0`), `bootCount`, `screenOffAtMs`, `shortBreakCount`, `lastShortIdeaId`, `lastLongIdeaId`. The body is one of `I`, `W:...`, `R:...`, or `S:...` (see SessionSnapshotCodec above).
 
 ### UserPreferences → DataStore (Preferences Proto)
 
@@ -282,10 +302,14 @@ Stored as typed `Preferences` keys:
 | `vibration_enabled` | `Boolean` | `true` |
 | `app_theme` | `String` | `"OLED_BLACK"` |
 | `start_on_boot` | `Boolean` | `false` |
+| `long_breaks_enabled` | `Boolean` | `false` |
+| `long_break_interval_cycles` | `Int` | `3` |
+| `long_break_duration_minutes` | `Int` | `5` |
+| `break_suggestions_enabled` | `Boolean` | `true` |
 
 ### Encoding Details
 
-- **SessionSnapshot**: Plain pipe/colon-delimited UTF-8 string (codec v2), single-line
+- **SessionSnapshot**: Plain pipe/colon-delimited UTF-8 string (codec v3), single-line
 - **UserPreferences**: AndroidX DataStore `Preferences` (proto-backed), atomic per-key
 - **No binary blobs**: All data human-readable for debugging
 
@@ -295,13 +319,13 @@ Stored as typed `Preferences` keys:
 
 ### Schema Versioning
 
-- Leading version field in the pipe format (`SessionSnapshotCodec.VERSION = "2"`)
+- Leading version field in the pipe format (`SessionSnapshotCodec.VERSION = "3"`)
 - `UserPreferences` uses per-key migration (no single version)
 
 ### Migration Rules
 
-- No migration: payloads whose version is not `2`, whose field count is not five, or whose fields do not parse decode to `null` and are discarded (fresh start). There is no v1→v2 migration.
-- Range validation (in addition to parsing): `bootCount < -1` or `screenOffAtMs < 0` → discard; Working totals must be `1..1800`, RestBreak `1..60`, Snoozed `1..600` (producer maxima from `PreferenceLimits`); `remaining > total`, `elapsed > total`, or `remainingAtPauseMs > total * 1000` → discard; negative deadline/start/remaining fields → discard; exact per-state field counts (`I`=1, `W`=7, `R`/`S`=4). See `SessionSnapshotCodec.decode()`.
+- No migration: payloads whose version is not `3`, whose field count is not eight, or whose fields do not parse decode to `null` and are discarded (fresh start). There is no v1/v2 migration.
+- Range validation (in addition to parsing): `bootCount < -1`, `screenOffAtMs < 0`, `shortBreakCount !in 0..5` → discard; Working totals `1..1800`; RestBreak short `15..60` and long `60..900`; Snoozed `1..600`; `remaining > total`, `elapsed > total`, or `remainingAtPauseMs > total * 1000` → discard; negative deadline/start/remaining → discard; IDs must match `[a-z0-9_]{1,40}`; exact per-state field counts (`I`=1, `W`=7, `R`=6, `S`=5). See `SessionSnapshotCodec.decode()`.
 
 ### Migration Implementation
 
@@ -309,7 +333,7 @@ Stored as typed `Preferences` keys:
 
 ```kotlin
 val parts = raw.split("|")
-if (parts.size != 5 || parts[0] != VERSION) return null // VERSION = "2"
+if (parts.size != 8 || parts[0] != VERSION) return null // VERSION = "3"
 ```
 
 ### Boot Count Migration
@@ -320,14 +344,14 @@ if (parts.size != 5 || parts[0] != VERSION) return null // VERSION = "2"
 
 ### Backward Compatibility Guarantees
 
-1. **Unknown versions rejected**: Any version other than `2` decodes to `null` → discard
+1. **Unknown versions rejected**: Any version other than `3` decodes to `null` → discard
 2. **Corrupt payloads rejected**: Unparsable fields decode to `null` → discard
 3. **Preference keys**: Never rename; add new keys with defaults
 
 ### Rollback Safety
 
 - Old app version reading new schema: version mismatch → snapshot discarded, fresh start
-- New app version reading old schema: version other than `2` → snapshot discarded, fresh start
+- New app version reading old schema: version other than `3` → snapshot discarded, fresh start
 - Corrupted DataStore: decode returns `null` → clean start
 
 ---
@@ -336,7 +360,7 @@ if (parts.size != 5 || parts[0] != VERSION) return null // VERSION = "2"
 
 | Artifact | Storage | Format | Versioning |
 |----------|---------|--------|------------|
-| `SessionSnapshot` | DataStore (String key) | Pipe-delimited v2 (`2\|<active>\|<bootCount>\|<screenOffAtMs>\|<body>`) | Leading `2`; other versions discarded |
+| `SessionSnapshot` | DataStore (String key) | Pipe-delimited v3 (`3\|<active>\|<bootCount>\|<screenOffAtMs>\|<shortCount>\|<lastShort>\|<lastLong>\|<body>`) | Leading `3`; other versions discarded |
 | `UserPreferences` | DataStore (Preferences) | Proto per-key | Per-key defaults |
 
 All transitions deterministic, time-sourced from `SystemClock.elapsedRealtime()`, and survive process death via atomic DataStore writes.

@@ -115,7 +115,7 @@ dismissOverlay → removeView → cleanup
 |-------------|----------------------------|-------------------|
 | `Idle` | Start action only (not ongoing) | Hidden |
 | `Working` | Pause (or Resume if paused), Take Break, Reset, Stop | Hidden |
-| `RestBreak` | Also posted: Looked Away (non-strict only), Snooze, Stop (non-strict only) | Looked Away (non-strict only), Snooze (posted only when overlay is not showing) |
+| `RestBreak` | Also posted: I Looked Away / Done for long breaks (non-strict only), Snooze, Stop (non-strict only) | I Looked Away / Done for long breaks (non-strict only), Snooze (posted only when overlay is not showing); long breaks use "Long Break" title and format time as m:ss |
 | `Snoozed` | Take Break, Stop | Hidden |
 
 ---

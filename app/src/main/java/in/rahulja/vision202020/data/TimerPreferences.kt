@@ -24,6 +24,8 @@ object PreferenceLimits {
     val REST_SECONDS = 15..60
     val NATURAL_BREAK_MINUTES = 2..15
     val SNOOZE_MINUTES = 1..10
+    val LONG_BREAK_INTERVAL_CYCLES = 2..6
+    val LONG_BREAK_DURATION_MINUTES = 1..15
 }
 
 data class UserPreferences(
@@ -36,5 +38,9 @@ data class UserPreferences(
     val soundEnabled: Boolean = true,
     val vibrationIntensity: VibrationIntensity = VibrationIntensity.MEDIUM,
     val appTheme: AppThemeMode = AppThemeMode.OLED_BLACK,
-    val startOnBoot: Boolean = false
+    val startOnBoot: Boolean = false,
+    val longBreaksEnabled: Boolean = false,
+    val longBreakIntervalCycles: Int = 3,
+    val longBreakDurationMinutes: Int = 5,
+    val breakSuggestionsEnabled: Boolean = true
 )

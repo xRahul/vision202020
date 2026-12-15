@@ -1,12 +1,14 @@
 Extended screen reading reduces your natural blink rate from ~18 blinks/minute down to ~5 blinks/minute. This causes dry spots on the cornea and forces the ciliary eye muscles into sustained accommodation spasms (Digital Eye Strain / Computer Vision Syndrome).
 
-Vision 20-20-20 is a free, open-source, offline Android companion that helps you practice the ophthalmologist-backed 20-20-20 Rule:
+Vision 20-20-20 is a free, open-source, offline Android companion that helps you practice the widely recommended 20-20-20 break pattern:
 Every 20 minutes of screen work, gaze at an object 20 feet (6 meters) away for 20 seconds.
 
 WHY VISION 20-20-20 IS DIFFERENT
 
 • Zero Work Clutter: Unlike intrusive floating widgets or floating bubbles, nothing floats over your apps, documents, or games while you work.
-• 20-Second Guided Relaxation: When rest time arrives, a calming dark breathing ring guides your eyes to relax, then automatically dismisses itself.
+• 20-Second Guided Relaxation: When rest time arrives, a calming dark breathing ring guides you to look away, blink slowly, and relax, then automatically dismisses itself.
+• Rotating Break Suggestions: Each break can show a short, original rest suggestion—such as a distance gaze, slow blink, breathing pause, posture reset, or hand stretch. You can turn suggestions off in Settings.
+• Optional Long Breaks (Off by Default): Enable Long Breaks for a longer rest every few cycles (2–6 cycles, default 3) for 1–15 minutes (default 5), with a short activity title and explanation. Long breaks are off by default and never appear unless you enable them.
 • Screen-Aware Mobile Profile: The timer ticks ONLY while your screen is unlocked. When your screen turns off, the countdown pauses with zero CPU/battery drain.
 • Natural Break Auto-Reset: If you put your phone away for 5 or more minutes, the app recognizes you took a natural break and resets the 20-minute cycle automatically.
 • Battery Reliability Settings: Opens the system battery-optimization screen so timers survive aggressive OEM power savers.
@@ -23,7 +25,7 @@ TRANSPARENT PERMISSIONS BREAKDOWN
 
 • POST_NOTIFICATIONS: To display the ongoing countdown ticker and notify you when rest time begins.
 • FOREGROUND_SERVICE & FOREGROUND_SERVICE_SPECIAL_USE: Keeps timer tracking accurate without being killed by Android's background app optimizers.
-• SYSTEM_ALERT_WINDOW: (Optional) To display the 20-second calming rest overlay over active apps.
+• SYSTEM_ALERT_WINDOW: (Optional) To display the calming rest overlay over active apps during short or long breaks.
 • USE_FULL_SCREEN_INTENT: Wakes the display for eye rest Google Clock-alarm style even if your device is locked.
 • RECEIVE_BOOT_COMPLETED: Automatically resumes your eye rest timer after your phone reboots.
 • VIBRATE: Plays a subtle tactile cue when rest begins and ends.

@@ -21,7 +21,7 @@
 | **Idle** | • Large circular progress (0%)<br>• Center: "20:00"<br>• Start button (green, FAB)<br>• Gear icon (top-right) | Title: "Vision 20-20-20"<br>Subtitle: "Ready to protect your eyes"<br>Button: "Start" | Start session → transitions to **Working** | Settings (gear) → opens S02 | Progress: "Work timer, not started"<br>Button: "Start 20 minute work session"<br>Settings: "Open settings" |
 | **Working** | • Circular progress (counting down)<br>• Center: MM:SS remaining<br>• Pause button (amber, FAB)<br>• Gear icon (disabled) | Title: "Working"<br>Subtitle: "Next break in {time}"<br>Button: "Pause" | Pause → transitions to **Working (paused)** | None (gear disabled during active session) | Progress: "Work timer, {time} remaining"<br>Button: "Pause work session" |
 | **Working (paused)** | • Circular progress (paused, amber ring)<br>• Center: MM:SS remaining<br>• Resume button (green, FAB)<br>• Stop button (ghost, below FAB)<br>• Gear icon (disabled) | Title: "Paused"<br>Subtitle: "Work session paused"<br>Primary: "Resume"<br>Secondary: "Stop" | Resume → transitions to **Working** | Stop → transitions to **Idle** | Progress: "Work timer paused, {time} remaining"<br>Primary: "Resume work session"<br>Secondary: "Stop and reset session" |
-| **Break** | • Circular progress (break countdown)<br>• Center: MM:SS remaining<br>• "Look away" illustration<br>• Skip button (ghost)<br>• Snooze button (outlined) | Title: "Break Time"<br>Subtitle: "Look 20 feet away for 20 seconds"<br>Skip: "Skip"<br>Snooze: "Snooze 1m" | Auto-complete → returns to **Working** | Skip → returns to **Working**<br>Snooze → transitions to **Snoozed** | Progress: "Break timer, {time} remaining"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
+| **Break** | • Circular progress (break countdown)<br>• Center: MM:SS remaining<br>• "Look away" illustration<br>• Skip button (ghost)<br>• Snooze button (outlined) | Title: "Break Time" / "Long Break"<br>Subtitle: "Look 20 feet away for 20 seconds" / suggestion or long idea<br>Skip: "Skip"<br>Snooze: "Snooze 1m" | Auto-complete → returns to **Working** | Skip → returns to **Working**<br>Snooze → transitions to **Snoozed** | Progress: "Break timer, {time} remaining"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
 | **Snoozed** | • Circular progress (snooze countdown)<br>• Center: MM:SS remaining<br>• "Zzz" illustration<br>• Dismiss button (ghost) | Title: "Break Snoozed"<br>Subtitle: "Break in {time}"<br>Button: "Dismiss" | Auto-expiry → transitions to **Break** | Dismiss → transitions to **Break** immediately | Progress: "Snooze timer, {time} until break"<br>Button: "Start break now" |
 
 ---
@@ -32,6 +32,10 @@
 |----------|---------|--------------|-----------------|---------|-----------------|---------------|
 | **Timer** | Work duration | Option picker | 10–30 min | 20 min | `work_duration_minutes` | "Work duration, 20 minutes" |
 | **Break** | Break duration | Option picker | 15–60 sec | 20 sec | `rest_duration_seconds` | "Break duration, 20 seconds" |
+| | Long breaks | Toggle | On / Off | Off | `long_breaks_enabled` | "Long breaks, off" |
+| | Long break interval | Option picker (shown when long breaks on) | 2–6 cycles | 3 cycles | `long_break_interval_cycles` | "Long break interval, 3 cycles" |
+| | Long break duration | Option picker (shown when long breaks on) | 1–15 min | 5 min | `long_break_duration_minutes` | "Long break duration, 5 minutes" |
+| | Break suggestions | Toggle | On / Off | On | `break_suggestions_enabled` | "Break suggestions, on" |
 | | Natural break threshold | Option picker | 2–15 min | 5 min | `natural_break_minutes` | "Natural break, 5 minutes" |
 | | Snooze duration | Option picker | 1–10 min | 5 min | `snooze_minutes` | "Snooze, 5 minutes" |
 | **Enforcement** | Enforcement mode | Radio group | `BLOCKER_OVERLAY` / `NOTIFICATION_ONLY` | `BLOCKER_OVERLAY` | `enforcement_mode` | "Enforcement mode, blocker overlay" |
@@ -47,7 +51,7 @@
 
 | State | Visual Elements | Text Content | Primary Action | Secondary Action | Accessibility Labels |
 |-------|-----------------|--------------|----------------|------------------|----------------------|
-| **Countdown** | • Full-screen circular progress (blue→green gradient)<br>• Large center: SS remaining<br>• "Look 20ft away" illustration (animated eyes)<br>• Skip button (bottom, ghost)<br>• Snooze button (bottom, outlined) | Title: "Break Time"<br>Instruction: "Look at something 20 feet away for 20 seconds"<br>Skip: "Skip break"<br>Snooze: "Snooze {snoozeMinutes} minutes" (pref, default 5, range 1–10) | Auto-complete (0:00) → dismiss overlay, return to Main **Working** | Skip: non-strict = plain tap → complete break + dismiss; strict = 2 s hold (TalkBack: confirm dialog) → complete break<br>Snooze → immediate snooze with the `snoozeMinutes` pref (no sheet/dialog) | Progress: "Break timer, {seconds} seconds remaining"<br>Instruction: "Look 20 feet away for 20 seconds"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
+| **Countdown** | • Full-screen circular progress (blue→green gradient)<br>• Large center: SS remaining (long break: MM:SS)<br>• "Look 20ft away" illustration (animated eyes)<br>• Skip button (bottom, ghost)<br>• Snooze button (bottom, outlined) | Title: "Rest Your Eyes" (long: "Long Break")<br>Instruction: fixed 20-20-20 guidance plus optional rotating suggestion; long break shows idea title + body or fallback when suggestions off<br>Skip: "Skip break"<br>Snooze: "Snooze {snoozeMinutes} minutes" (pref, default 5, range 1–10) | Auto-complete (0:00) → dismiss overlay, return to Main **Working** | Skip: non-strict = plain tap → complete break + dismiss; strict = 2 s hold (TalkBack: confirm dialog) → complete break<br>Snooze → immediate snooze with the `snoozeMinutes` pref (no sheet/dialog) | Progress: "Break timer, {time} remaining"<br>Instruction: "Look 20 feet away for 20 seconds"<br>Skip: "Skip this break"<br>Snooze: "Delay break by {snoozeMinutes} minutes" |
 | **Hold-to-skip** | • Countdown UI + hold affordance on the Skip button<br>• "Hold to skip" prompt with fill animation<br>• No cancel zone: releasing early cancels the hold | "Hold to skip break…"<br>Progress ring around button | Hold 2s → skip confirmed → dismiss | Release before 2s → hold cancels → stays on **Countdown** | "Hold to skip break, 2 seconds. Release to cancel." |
 | **Snooze (immediate)** | • No sheet or dialog: the Snooze button acts immediately<br>• Label renders the `snoozeMinutes` pref | Snooze: "Snooze {snoozeMinutes} minutes" | Tap Snooze → service snooze (`snoozeMinutes` pref) → dismiss overlay, Main → **Snoozed**; break resumes after the snooze | — | "Delay break by {snoozeMinutes} minutes" |
 
@@ -70,7 +74,7 @@ There is **no long-press action** on the tile (no long-press handling in code; t
 
 | Element | Spec | State Variants |
 |---------|------|----------------|
-| Status text | 1 line, 14sp, centered | **Idle**: "Tap to start"<br>**Working**: "{MM:SS} left"<br>**Break**: "Break {SS}s"<br>**Snoozed**: "Snooze {MM:SS}" |
+| Status text | 1 line, 14sp, centered | **Idle**: "Tap to start"<br>**Working**: "{MM:SS} left"<br>**Break**: "Rest eyes: {SS}s"<br>**Long break**: "Long break: {MM:SS}"<br>**Snoozed**: "Snooze {MM:SS}" |
 | Action button | Full-width, 32dp height, 12sp | **Idle/Working**: "Start / Pause"<br>**Break (non-strict)**: "Skip" (toggle completes the break)<br>**Break (strict)**: "Open" → opens the break screen (does NOT skip)<br>**Snoozed**: "Start break" |
 | Tap target | Button only (no clickable body; title row hidden at small height) | Button → toggle callback / open-break (strict); no body tap target |
 
@@ -191,7 +195,7 @@ flowchart TD
 
 **Persistence:**
 - DataStore (Preferences) via `PreferencesRepositoryImpl`: reads are a suspend `Flow<UserPreferences>` (`preferencesFlow`, collected with `first()`/collect — never synchronous reads); writes are suspend DataStore edits, coerced to `PreferenceLimits` at read and write
-- Keys are the plain snake_case field names — no category prefixes: `work_duration_minutes`, `rest_duration_seconds`, `natural_break_minutes`, `snooze_minutes`, `enforcement_mode`, `strict_mode`, `sound_enabled`, `vibration_enabled`, `app_theme`, `start_on_boot`
+- Keys are plain snake_case field names — no category prefixes: `work_duration_minutes`, `rest_duration_seconds`, `natural_break_minutes`, `snooze_minutes`, `enforcement_mode`, `strict_mode`, `sound_enabled`, `vibration_enabled`, `vibration_intensity`, `app_theme`, `start_on_boot`, `long_breaks_enabled`, `long_break_interval_cycles`, `long_break_duration_minutes`, `break_suggestions_enabled`
 - No schema version: each key is read with its own default (`?:` fallback) and clamped to its limit range on every read
 
 ---

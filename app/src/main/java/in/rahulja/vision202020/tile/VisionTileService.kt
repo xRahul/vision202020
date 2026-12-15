@@ -185,7 +185,14 @@ open class VisionTileService : TileService() {
 
             is TimerStatus.RestBreak -> Pair(
                 Tile.STATE_ACTIVE,
-                context.getString(R.string.tile_rest, status.remainingSeconds)
+                if (status.isLongBreak) {
+                    context.getString(
+                        R.string.tile_long_rest,
+                        NotificationHelper.formatTime(status.remainingSeconds)
+                    )
+                } else {
+                    context.getString(R.string.tile_rest, status.remainingSeconds)
+                }
             )
 
             is TimerStatus.Snoozed -> Pair(

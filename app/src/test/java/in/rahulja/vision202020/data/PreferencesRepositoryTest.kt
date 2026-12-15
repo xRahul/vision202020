@@ -193,4 +193,43 @@ class PreferencesRepositoryTest {
         repository.updateVibrationIntensity(VibrationIntensity.LOW)
         assertEquals(true, dataStore.data.first()[booleanPreferencesKey("vibration_enabled")])
     }
+
+    @Test
+    fun longBreakAndSuggestionDefaults() = runTest(testDispatcher) {
+        val prefs = repository.preferencesFlow.first()
+        org.junit.Assert.assertFalse(prefs.longBreaksEnabled)
+        assertEquals(3, prefs.longBreakIntervalCycles)
+        assertEquals(5, prefs.longBreakDurationMinutes)
+        assertTrue(prefs.breakSuggestionsEnabled)
+    }
+
+    @Test
+    fun longBreakPreferencesRoundTripAndClamp() = runTest(testDispatcher) {
+        repository.updateLongBreaksEnabled(true)
+        repository.updateLongBreakIntervalCycles(5)
+        repository.updateLongBreakDurationMinutes(10)
+        repository.updateBreakSuggestionsEnabled(false)
+        val prefs = repository.preferencesFlow.first()
+        assertTrue(prefs.longBreaksEnabled)
+        assertEquals(5, prefs.longBreakIntervalCycles)
+        assertEquals(10, prefs.longBreakDurationMinutes)
+        org.junit.Assert.assertFalse(prefs.breakSuggestionsEnabled)
+
+        repository.updateLongBreakIntervalCycles(99)
+        repository.updateLongBreakDurationMinutes(0)
+        val clamped = repository.preferencesFlow.first()
+        assertEquals(PreferenceLimits.LONG_BREAK_INTERVAL_CYCLES.last, clamped.longBreakIntervalCycles)
+        assertEquals(PreferenceLimits.LONG_BREAK_DURATION_MINUTES.first, clamped.longBreakDurationMinutes)
+    }
+
+    @Test
+    fun storedLongBreakValuesClampOnRead() = runTest(testDispatcher) {
+        dataStore.edit {
+            it[intPreferencesKey("long_break_interval_cycles")] = 999
+            it[intPreferencesKey("long_break_duration_minutes")] = -5
+        }
+        val prefs = repository.preferencesFlow.first()
+        assertEquals(PreferenceLimits.LONG_BREAK_INTERVAL_CYCLES.last, prefs.longBreakIntervalCycles)
+        assertEquals(PreferenceLimits.LONG_BREAK_DURATION_MINUTES.first, prefs.longBreakDurationMinutes)
+    }
 }

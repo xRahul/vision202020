@@ -2,7 +2,7 @@
 
 ## Overview
 
-Vision 20-20-20 is an Android foreground-service–driven timer that enforces the 20-20-20 eye-health rule (every 20 minutes of screen work, look 20 feet away for 20 seconds). The architecture separates **pure domain logic** from **Android lifecycle concerns**, enabling fast unit tests and deterministic behavior across process death, screen-off, and OS service restarts.
+Vision 20-20-20 is an Android foreground-service–driven timer that supports the 20-20-20 rest pattern (every 20 minutes of screen work, look 20 feet away for 20 seconds), with optional rotating suggestions and opt-in long breaks (off by default). The architecture separates **pure domain logic** from **Android lifecycle concerns**, enabling fast unit tests and deterministic behavior across process death, screen-off, and OS service restarts.
 
 Key architectural decisions:
 - **Deadline-based state machine** (`VisionTimerEngine`) — no tick accumulation drift; remaining time always derived from `SystemClock.elapsedRealtime()`.
@@ -289,19 +289,22 @@ Both observe `VisionTimerService.timerStatus` (StateFlow) and `PreferencesReposi
 
 | Store | File | Schema | Purpose |
 |-------|------|--------|---------|
-| **User Preferences** | `vision_prefs` (DataStore<Preferences>) | `UserPreferences` (10 fields, enums + primitives) | User-configurable settings. Survives reboot, app update, clear data. |
-| **Active Session** | `vision_session` (DataStore<Preferences>) | `SessionSnapshot` encoded as `VERSION|active|bootCount|screenOffAtMs|body` | Survives process death, service restart. **Per-boot only** — discarded on reboot or clock restart. |
+| **User Preferences** | `vision_preferences` (DataStore<Preferences>) | `UserPreferences` (enums + primitives incl. long-break and suggestion prefs) | User-configurable settings. Survives reboot, app update, clear data. |
+| **Active Session** | `vision_session` (DataStore<Preferences>) | `SessionSnapshot` encoded as `3\|active\|bootCount\|screenOffAtMs\|shortCount\|lastShortId\|lastLongId\|body` | Survives process death, service restart. **Per-boot only** — discarded on reboot or clock restart. |
 | **Boot Count** | `Settings.Global.BOOT_COUNT` (system) | `Int` | Read at restore time; `-1` if unavailable (pre-API 24 or permission). |
 
-**SessionSnapshot encoding** (v2):
+**SessionSnapshot encoding** (v3):
 ```
-2|1|12345|0|W:1200:300:1200:NONE:1234567890:0
- ^  ^  ^     ^  ^
- |  |  |     |  └── body: status-specific fields
- |  |  |     └───── screenOffAtMs (0 = screen on)
- |  |  └─────────── bootCount at save
- |  └────────────── isSessionActive (1/0)
- └───────────────── VERSION
+3|1|12345|0|0|-|-|W:1200:300:1200:NONE:1234567890:0
+ ^  ^  ^     ^  ^ ^ ^  ^
+ |  |  |     |  | | |  └── body: status-specific fields (R/S include type and idea/pending type)
+ |  |  |     |  | | └───── lastLongIdeaId (or -)
+ |  |  |     |  | └────── lastShortIdeaId (or -)
+ |  |  |     |  └──────── shortBreaksSinceLongBreak
+ |  |  |     └─────────── screenOffAtMs (0 = screen on)
+ |  |  └───────────────── bootCount at save
+ |  └──────────────────── isSessionActive (1/0)
+ └─────────────────────── VERSION
 ```
 
 **No Room/SQLite** — DataStore suffices: single-key prefs + single-key session, both transactional, no query needs.

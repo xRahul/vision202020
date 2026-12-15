@@ -1,6 +1,6 @@
 # Architecture Overview
 ## Overview
-Vision 20-20-20 is an Android foreground-service–driven timer that enforces the 20-20-20 eye-health rule (every 20 minutes of screen work, look 20 feet away for 20 seconds). The system centers on a **deadline-based state machine** (`VisionTimerEngine`, using `android.os.SystemClock` via an injectable `timeProvider`) that owns all timer logic, a **`StateFlow` store** (`TimerStateStore`/`TimerStateStoreImpl`, exposed via the `VisionTimerService` companion) that bridges the foreground service to UI, tile, widget, and overlay, and a **foreground service** (`VisionTimerService`) that manages lifecycle, notifications, screen-state receiver, overlay break blocker, and external entry points.
+Vision 20-20-20 is an Android foreground-service–driven timer that supports the 20-20-20 rest pattern (every 20 minutes of screen work, look 20 feet away for 20 seconds), with optional rotating suggestions and opt-in long breaks (off by default). The system centers on a **deadline-based state machine** (`VisionTimerEngine`, using `android.os.SystemClock` via an injectable `timeProvider`) that owns all timer logic, a **`StateFlow` store** (`TimerStateStore`/`TimerStateStoreImpl`, exposed via the `VisionTimerService` companion) that bridges the foreground service to UI, tile, widget, and overlay, and a **foreground service** (`VisionTimerService`) that manages lifecycle, notifications, screen-state receiver, overlay break blocker, and external entry points.
 **Core invariant**: The foreground service is the single source of truth for timer state. All other components (Activity, Quick Settings tile, Glance widget, SYSTEM_ALERT_WINDOW overlay) are passive observers or action dispatchers — they never mutate timer state directly.
 ---
 ## System Context Diagram
@@ -52,7 +52,7 @@ TimerStateStore.updateStatus(newStatus)  (via VisionTimerService)
 ### VisionTimerEngine — Pure State Machine
 **Signature**: `fun nextStatus(inputs: EngineInputs): TimerStatus`
 - **Inputs**: current `TimerStatus`, `UserPreferences`, `nowMs` (monotonic elapsed ms)
-- **Output**: next `TimerStatus` (sealed: `Idle`, `Working`, `RestBreak`, `Snoozed`)
+- **Output**: next `TimerStatus` (sealed: `Idle`, `Working`, `RestBreak` with `isLongBreak`/`ideaId`, `Snoozed` with `isLongBreak`)
 - **No side effects**, no internal state — same inputs always yield same output
 - **Transitions** driven by: `START`, `TICK`, `SCREEN_OFF/ON`, `PAUSE/RESUME`, `TRIGGER_BREAK`, `COMPLETE_BREAK`, `SNOOZE`
 - **Deadline-based**: all states carry `deadlineMs`; `remaining = max(0, deadline - now)`
@@ -70,7 +70,7 @@ TimerStateStore.updateStatus(newStatus)  (via VisionTimerService)
 - **Storage**: DataStore (`vision_preferences.xml`), survives backup/restore
 
 ### SessionStore — Per-Boot Persistence
-- **Snapshot**: `SessionSnapshot(status, bootCount, workDurationSec, restDurationSec)`
+- **Snapshot**: `SessionSnapshot(status, isSessionActive, bootCount, screenOffAtMs, shortBreaksSinceLongBreak, lastShortIdeaId, lastLongIdeaId)` — codec v3
 - **Load**: `load(currentBootCount, nowMs)` → returns snapshot **only if** `bootCount` matches **and** clock-restart checks pass
 - **Save**: `save(snapshot)` — called on every state change
 - **Clear**: `clear()` — on `STOP` or boot mismatch
@@ -88,7 +88,7 @@ TimerStateStore.updateStatus(newStatus)  (via VisionTimerService)
 | Store | File | Scope | Contents | Retention |
 |-------|------|-------|----------|-----------|
 | **Preferences** | `vision_preferences` (DataStore, no `.xml` suffix, no SharedPreferences) | App-wide, survives backup/restore | All user settings (durations, modes, theme, sound, start-on-boot) | Indefinite |
-| **Session** | `vision_session` (DataStore, no `.xml` suffix) | Per-boot | `SessionSnapshot`: status, bootCount, work/rest durations | Cleared on boot change or clock restart |
+| **Session** | `vision_session` (DataStore, no `.xml` suffix) | Per-boot | `SessionSnapshot` v3: status, type/idea IDs, long-break counter, bootCount, screenOffAtMs | Cleared on boot change, package replace, or clock restart |
 | **Boot Count** | `Settings.Global.BOOT_COUNT` read live via `BootCount.kt` (`-1` if unavailable); not persisted by the app and not written at `BOOT_COMPLETED` | Per-boot | System boot counter scoping the saved snapshot | System-managed |
 
 **Clock-restart detection** (SessionStore.load, exact bounds, no grace):

@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
 import `in`.rahulja.vision202020.data.UserPreferences
@@ -71,6 +72,16 @@ class BreakActivity : ComponentActivity() {
             val breakStatus = status as? TimerStatus.RestBreak
             val remainingSec = breakStatus?.remainingSeconds ?: preferences.restDurationSeconds
             val totalSec = breakStatus?.totalSeconds ?: preferences.restDurationSeconds
+            val isLongBreak = breakStatus?.isLongBreak == true
+            val shortRes = BreakIdeaText.shortResourceId(breakStatus?.ideaId)
+            val longTitleRes = BreakIdeaText.longTitleResourceId(breakStatus?.ideaId)
+            val longBodyRes = BreakIdeaText.longBodyResourceId(breakStatus?.ideaId)
+            val suggestionTitle = if (isLongBreak && longTitleRes != null) stringResource(longTitleRes) else null
+            val suggestionText = if (isLongBreak) {
+                if (longBodyRes != null) stringResource(longBodyRes) else null
+            } else {
+                if (shortRes != null) stringResource(shortRes) else null
+            }
 
             VisionTheme(appTheme = preferences.appTheme) {
                 BreakScreenContent(
@@ -78,6 +89,10 @@ class BreakActivity : ComponentActivity() {
                     totalSeconds = totalSec,
                     strictMode = preferences.strictMode,
                     snoozeMinutes = preferences.snoozeMinutes,
+                    isLongBreak = isLongBreak,
+                    suggestionTitle = suggestionTitle,
+                    suggestionText = suggestionText,
+                    showSuggestion = preferences.breakSuggestionsEnabled,
                     onSkip = {
                         if (canSkip(loadedPreferences != null)) {
                             if (breakStatus != null) VisionTimerService.completeBreak(this, fromBreakUi = true)

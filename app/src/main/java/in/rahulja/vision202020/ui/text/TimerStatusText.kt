@@ -14,7 +14,11 @@ object TimerStatusText {
             NotificationHelper.formatTime(status.remainingSeconds)
         )
 
-        is TimerStatus.RestBreak -> context.getString(R.string.widget_break, status.remainingSeconds)
+        is TimerStatus.RestBreak -> if (status.isLongBreak) {
+            context.getString(R.string.widget_long_break, NotificationHelper.formatTime(status.remainingSeconds))
+        } else {
+            context.getString(R.string.widget_break, status.remainingSeconds)
+        }
 
         is TimerStatus.Snoozed -> context.getString(
             R.string.widget_snoozed,

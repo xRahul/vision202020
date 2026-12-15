@@ -109,6 +109,76 @@ class SettingsScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "w392dp-h1400dp-port")
+    fun longBreakOptionsStartOffAndAppearWhenEnabled() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var enabledChanged: Boolean? = null
+        var intervalChanged: Int? = null
+        var durationChanged: Int? = null
+        var suggestionsChanged: Boolean? = null
+        composeTestRule.setContent {
+            var prefs by remember { mutableStateOf(UserPreferences()) }
+            VisionTheme {
+                SettingsScreen(
+                    preferences = prefs,
+                    onWorkDurationChanged = {},
+                    onRestDurationChanged = {},
+                    onNaturalBreakChanged = {},
+                    onSnoozeChanged = {},
+                    onEnforcementModeChanged = {},
+                    onStrictModeChanged = {},
+                    onSoundChanged = {},
+                    onVibrationIntensityChanged = {},
+                    onStartOnBootChanged = {},
+                    onAppThemeChanged = {},
+                    onLongBreaksEnabledChanged = {
+                        enabledChanged = it
+                        prefs = prefs.copy(longBreaksEnabled = it)
+                    },
+                    onLongBreakIntervalChanged = {
+                        intervalChanged = it
+                        prefs = prefs.copy(longBreakIntervalCycles = it)
+                    },
+                    onLongBreakDurationChanged = {
+                        durationChanged = it
+                        prefs = prefs.copy(longBreakDurationMinutes = it)
+                    },
+                    onBreakSuggestionsChanged = {
+                        suggestionsChanged = it
+                        prefs = prefs.copy(breakSuggestionsEnabled = it)
+                    },
+                    onBack = {}
+                )
+            }
+        }
+        val longLabel = context.getString(R.string.long_break_label)
+        val longToggle = composeTestRule.onNode(hasText(longLabel) and isToggleable())
+        longToggle.performScrollTo().assertIsOff()
+        composeTestRule.onNodeWithText(context.getString(R.string.long_break_interval_label)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.long_break_duration_label)).assertDoesNotExist()
+        val suggestionToggle = composeTestRule.onNode(
+            hasText(context.getString(R.string.break_suggestions_label)) and isToggleable()
+        )
+        suggestionToggle.performScrollTo().assertIsOn()
+        suggestionToggle.performClick()
+        assertEquals(false, suggestionsChanged)
+        suggestionToggle.performScrollTo().performClick()
+        longToggle.performScrollTo().performClick()
+        assertEquals(true, enabledChanged)
+        composeTestRule.onNodeWithText(context.getString(R.string.long_break_interval_label)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.long_break_duration_label)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.resources.getQuantityString(R.plurals.long_interval_cycles, 3, 3))
+            .performScrollTo()
+            .performClick()
+        assertEquals(3, intervalChanged)
+        composeTestRule.onNodeWithText(context.resources.getQuantityString(R.plurals.long_interval_cycles, 4, 4))
+            .performScrollTo()
+            .performClick()
+        assertEquals(4, intervalChanged)
+        assertTrue(durationChanged == null)
+    }
+
+    @Test
     @Config(qualifiers = "w392dp-h1200dp-port")
     fun allToggleRowsReflectStateToggleAndAreAtLeast48dp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
