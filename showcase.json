@@ -1,7 +1,7 @@
 {
   "title": "Vision 20-20-20",
   "shortTitle": "Vision 20-20-20",
-  "tagline": "Prevent digital eye strain with the science-backed 20-20-20 rule. 100% offline.",
+  "tagline": "Look 20 feet away for 20 seconds, every 20 minutes. 100% offline.",
   "summary": "Staring at screens all day strains your eyes. Vision 20-20-20 counts 20 minutes of work, then prompts a 20-second break looking 20 feet away — with no floating clutter over your apps and no network permission at all.",
   "features": [
     "Nothing floats over your apps while you work",
@@ -23,7 +23,7 @@
   },
   "imageAlt": "Vision 20-20-20 working session screen with the 20-minute countdown ring",
   "diagram": {
-    "src": "docs/showcase/architecture.png",
+    "src": "docs/showcase/architecture.svg",
     "alt": "Vision 20-20-20 state flow diagram",
     "width": 680,
     "height": 661
@@ -31,7 +31,6 @@
   "diagramAlt": "State flow from idle through working session and break overlay and back",
   "architecture": "A monotonic-clock timer ticks only while the screen is on. On completion a full-screen-intent notification (or overlay if unlocked) starts the break state; snooze and strict-mode hold-to-skip are handled by the timer engine, settings persist in DataStore, and a Glance widget plus Quick Settings tile mirror the same state.",
   "links": {
-    "store": "https://f-droid.org/packages/in.rahulja.vision202020/",
     "releases": "https://github.com/xRahul/vision202020/releases/latest"
   },
   "license": "GPL-3.0",
@@ -53,7 +52,18 @@
     },
     {
       "q": "Can I skip a break?",
-      "a": "In Strict Mode, hold the skip button for two seconds. Snooze remains available."
+      "a": "Yes. Tap Rest Now normally; in Strict Mode, hold the skip button for two seconds to end a break early. Snooze still works."
+    },
+    {
+      "q": "Is it free?",
+      "a": "Yes. It is open source under GPL-3.0 and free to download from GitHub releases."
     }
-  ]
+  ],
+  "facts": [
+    "Android 8.0+",
+    "GPL-3.0"
+  ],
+  "seoTitle": "Vision 20-20-20 — Offline eye-rest timer for Android",
+  "seoDescription": "Vision 20-20-20 reminds you to look 20 feet away for 20 seconds every 20 minutes. Fully offline, no internet permission, no ads or tracking.",
+  "programmingLanguage": "Kotlin"
 }
