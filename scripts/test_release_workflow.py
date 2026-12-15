@@ -7,7 +7,7 @@ from pathlib import Path
 WORKFLOW = (
     Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
 )
-ATTEST_PIN = "actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a"
+ATTEST_PIN = "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
 
 
 class ReleaseWorkflowTest(unittest.TestCase):
@@ -89,7 +89,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
         head = self.text[: self.text.index("\njobs:")]
         self.assertNotIn("concurrency:", head)
         self.assertIn("release-prepare", self.prepare)
-        self.assertIn("release-${{ github.ref_name }}", self.build)
+        self.assertIn("release-${{ github.ref }}", self.build)
         self.assertIn("cancel-in-progress: false", self.prepare)
         self.assertIn("cancel-in-progress: false", self.build)
 
