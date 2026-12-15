@@ -228,6 +228,8 @@ class SoundAlertHelper(private val context: Context) {
                             VibrationEffect.createWaveform(spec.timings, -1)
                         }
                     }
+                // Replace any in-flight vibration (e.g. rapid preview taps) instead of queueing.
+                vibrator.cancel()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     vibrator.vibrate(
                         effect,
