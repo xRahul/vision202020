@@ -28,6 +28,10 @@ interface PreferencesRepository {
     suspend fun updateVibrationIntensity(intensity: VibrationIntensity)
     suspend fun updateAppTheme(theme: AppThemeMode)
     suspend fun updateStartOnBoot(enabled: Boolean)
+    suspend fun updateLongBreaksEnabled(enabled: Boolean)
+    suspend fun updateLongBreakIntervalCycles(cycles: Int)
+    suspend fun updateLongBreakDurationMinutes(minutes: Int)
+    suspend fun updateBreakSuggestionsEnabled(enabled: Boolean)
 }
 
 class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) : PreferencesRepository {
@@ -48,6 +52,10 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
         val VIBRATION_INTENSITY = stringPreferencesKey("vibration_intensity")
         val APP_THEME = stringPreferencesKey("app_theme")
         val START_ON_BOOT = booleanPreferencesKey("start_on_boot")
+        val LONG_BREAKS_ENABLED = booleanPreferencesKey("long_breaks_enabled")
+        val LONG_BREAK_INTERVAL_CYCLES = intPreferencesKey("long_break_interval_cycles")
+        val LONG_BREAK_DURATION_MINUTES = intPreferencesKey("long_break_duration_minutes")
+        val BREAK_SUGGESTIONS_ENABLED = booleanPreferencesKey("break_suggestions_enabled")
     }
 
     override val preferencesFlow: Flow<UserPreferences> = dataStore.data
@@ -76,6 +84,12 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
                 } ?: if (legacyVibe) VibrationIntensity.MEDIUM else VibrationIntensity.OFF
             val themeStr = preferences[PreferencesKeys.APP_THEME] ?: AppThemeMode.OLED_BLACK.name
             val startOnBoot = preferences[PreferencesKeys.START_ON_BOOT] ?: false
+            val longBreaksEnabled = preferences[PreferencesKeys.LONG_BREAKS_ENABLED] ?: false
+            val longBreakIntervalCycles = (preferences[PreferencesKeys.LONG_BREAK_INTERVAL_CYCLES] ?: 3)
+                .coerceIn(PreferenceLimits.LONG_BREAK_INTERVAL_CYCLES)
+            val longBreakDurationMinutes = (preferences[PreferencesKeys.LONG_BREAK_DURATION_MINUTES] ?: 5)
+                .coerceIn(PreferenceLimits.LONG_BREAK_DURATION_MINUTES)
+            val breakSuggestionsEnabled = preferences[PreferencesKeys.BREAK_SUGGESTIONS_ENABLED] ?: true
 
             val mode = try {
                 EnforcementMode.valueOf(modeStr)
@@ -99,7 +113,11 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
                 soundEnabled = sound,
                 vibrationIntensity = vibrationIntensity,
                 appTheme = theme,
-                startOnBoot = startOnBoot
+                startOnBoot = startOnBoot,
+                longBreaksEnabled = longBreaksEnabled,
+                longBreakIntervalCycles = longBreakIntervalCycles,
+                longBreakDurationMinutes = longBreakDurationMinutes,
+                breakSuggestionsEnabled = breakSuggestionsEnabled
             )
         }
 
@@ -161,6 +179,32 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) :
     override suspend fun updateStartOnBoot(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.START_ON_BOOT] = enabled
+        }
+    }
+
+    override suspend fun updateLongBreaksEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LONG_BREAKS_ENABLED] = enabled
+        }
+    }
+
+    override suspend fun updateLongBreakIntervalCycles(cycles: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LONG_BREAK_INTERVAL_CYCLES] =
+                cycles.coerceIn(PreferenceLimits.LONG_BREAK_INTERVAL_CYCLES)
+        }
+    }
+
+    override suspend fun updateLongBreakDurationMinutes(minutes: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LONG_BREAK_DURATION_MINUTES] =
+                minutes.coerceIn(PreferenceLimits.LONG_BREAK_DURATION_MINUTES)
+        }
+    }
+
+    override suspend fun updateBreakSuggestionsEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.BREAK_SUGGESTIONS_ENABLED] = enabled
         }
     }
 }

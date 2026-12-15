@@ -100,6 +100,19 @@ class VisionTileServiceTest {
         assertEquals("Rest: 18s", subtitle)
     }
 
+    @Test
+    fun testTileStateMappingForLongBreak() {
+        val status = TimerStatus.RestBreak(
+            remainingSeconds = 125,
+            totalSeconds = 300,
+            breakStartedTimestampMs = 1000L,
+            isLongBreak = true
+        )
+        val (state, subtitle) = VisionTileService.mapStatusToTileState(context, status)
+        assertEquals(Tile.STATE_ACTIVE, state)
+        assertEquals("Long break: 02:05", subtitle)
+    }
+
     private class TestableTileService : VisionTileService() {
         var shouldLock = false
         var runUnlockedCallback: ((Runnable) -> Unit)? = null

@@ -113,6 +113,38 @@ class NotificationHelperTest {
         assertEquals(listOf("I Looked Away", "Snooze 5m", "Stop"), titles)
     }
 
+    private val longBreakStatus = TimerStatus.RestBreak(
+        remainingSeconds = 300,
+        totalSeconds = 300,
+        breakStartedTimestampMs = 1000L,
+        isLongBreak = true,
+        ideaId = "long_look_far"
+    )
+
+    @Test
+    fun longBreakTimerNotificationUsesLongCopyAndDoneAction() {
+        notificationHelper.createChannels()
+        val notification = notificationHelper.buildTimerNotification(longBreakStatus, 5, strictMode = false)
+        assertEquals("Long Break Time", notification.extras.getString("android.title"))
+        assertEquals("Rest your eyes: 05:00 left", notification.extras.getString("android.text"))
+        val titles = notification.actions.map { it.title.toString() }
+        assertEquals(listOf("Done", "Snooze 5m", "Stop"), titles)
+    }
+
+    @Test
+    fun strictLongBreakAlertUsesLongCopyAndOnlySnooze() {
+        notificationHelper.createChannels()
+        val notification = notificationHelper.buildBreakAlertNotification(
+            longBreakStatus,
+            UserPreferences(strictMode = true)
+        )
+        assertEquals("Time for a Long Break", notification.extras.getString("android.title"))
+        assertEquals("Rest your eyes: 05:00 left", notification.extras.getString("android.text"))
+        assertEquals("Step away and rest your eyes.", notification.extras.getString("android.subText"))
+        val titles = notification.actions.map { it.title.toString() }
+        assertEquals(listOf("Snooze 5m"), titles)
+    }
+
     @Test
     fun breakAlertCountsDownWithChronometerInsteadOfProgress() {
         notificationHelper.createChannels()

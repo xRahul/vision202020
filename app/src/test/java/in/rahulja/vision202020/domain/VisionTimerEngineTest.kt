@@ -4,6 +4,7 @@ import `in`.rahulja.vision202020.data.EnforcementMode
 import `in`.rahulja.vision202020.data.UserPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -297,5 +298,157 @@ class VisionTimerEngineTest {
         engine.tickSecond()
 
         assertEquals(listOf(true), audibleCalls)
+    }
+
+    private fun longEnabledPrefs() = defaultPrefs.copy(
+        longBreaksEnabled = true,
+        longBreakIntervalCycles = 3,
+        longBreakDurationMinutes = 5
+    )
+
+    @Test
+    fun longBreaksAreOffByDefaultAndNeverTrigger() {
+        val engine = VisionTimerEngine(defaultPrefs, timeProvider = { fakeTime.currentMillis })
+        engine.start()
+        repeat(4) {
+            engine.triggerBreak()
+            val state = engine.state.value as TimerStatus.RestBreak
+            assertFalse(state.isLongBreak)
+            assertEquals(20, state.totalSeconds)
+            assertTrue(state.ideaId in BreakIdeaCatalog.shortIdeas.map { it.id })
+            engine.completeBreak()
+        }
+    }
+
+    @Test
+    fun everyThirdCycleIsLongAndCompletionResetsCounter() {
+        val engine = VisionTimerEngine(longEnabledPrefs(), timeProvider = { fakeTime.currentMillis })
+        engine.start()
+        repeat(2) {
+            engine.triggerBreak()
+            assertFalse((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+            engine.completeBreak()
+        }
+        assertEquals(2, engine.shortBreaksSinceLongBreak)
+        engine.triggerBreak()
+        val long = engine.state.value as TimerStatus.RestBreak
+        assertTrue(long.isLongBreak)
+        assertEquals(300, long.totalSeconds)
+        assertTrue(long.ideaId in BreakIdeaCatalog.longIdeas.map { it.id })
+        engine.completeBreak()
+        assertEquals(0, engine.shortBreaksSinceLongBreak)
+        engine.triggerBreak()
+        assertFalse((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+    }
+
+    @Test
+    fun snoozedLongBreakKeepsPendingTypeAndDisableConvertsItToShort() {
+        val engine = VisionTimerEngine(longEnabledPrefs(), timeProvider = { fakeTime.currentMillis })
+        engine.start()
+        repeat(2) {
+            engine.triggerBreak()
+            engine.completeBreak()
+        }
+        engine.triggerBreak()
+        engine.snooze(durationSeconds = 60)
+        val snoozed = engine.state.value as TimerStatus.Snoozed
+        assertTrue(snoozed.isLongBreak)
+        assertTrue(snoozed.sessionKey().contains("L"))
+        engine.triggerBreak()
+        assertTrue((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+        engine.snooze(durationSeconds = 60)
+        engine.updatePreferences(longEnabledPrefs().copy(longBreaksEnabled = false))
+        assertFalse((engine.state.value as TimerStatus.Snoozed).isLongBreak)
+        assertEquals(0, engine.shortBreaksSinceLongBreak)
+        engine.triggerBreak()
+        assertFalse((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+    }
+
+    @Test
+    fun disablingLongBreaksDoesNotChangeActiveLongBreak() {
+        val engine = VisionTimerEngine(longEnabledPrefs(), timeProvider = { fakeTime.currentMillis })
+        engine.start()
+        repeat(2) {
+            engine.triggerBreak()
+            engine.completeBreak()
+        }
+        engine.triggerBreak()
+        engine.updatePreferences(longEnabledPrefs().copy(longBreaksEnabled = false))
+        val state = engine.state.value as TimerStatus.RestBreak
+        assertTrue(state.isLongBreak)
+        assertEquals(300, state.totalSeconds)
+        engine.completeBreak()
+        assertEquals(0, engine.shortBreaksSinceLongBreak)
+    }
+
+    @Test
+    fun onlyMatchingActiveDurationResizesAnchoredToBreakStart() {
+        val prefs = longEnabledPrefs().copy(longBreakDurationMinutes = 2)
+        val engine = VisionTimerEngine(prefs, timeProvider = { fakeTime.currentMillis })
+        engine.start()
+        repeat(2) {
+            engine.triggerBreak()
+            engine.completeBreak()
+        }
+        engine.triggerBreak()
+        fakeTime.advanceSeconds(30)
+        engine.updatePreferences(prefs.copy(restDurationSeconds = 60))
+        var state = engine.state.value as TimerStatus.RestBreak
+        assertEquals(120, state.totalSeconds)
+        engine.updatePreferences(prefs.copy(longBreakDurationMinutes = 1))
+        state = engine.state.value as TimerStatus.RestBreak
+        assertEquals(60, state.totalSeconds)
+        assertEquals(30, state.remainingSeconds)
+    }
+
+    @Test
+    fun intervalChangeClampsCounterAndNaturalBreakResetsIt() {
+        val engine = VisionTimerEngine(longEnabledPrefs(), timeProvider = { fakeTime.currentMillis })
+        engine.start()
+        repeat(2) {
+            engine.triggerBreak()
+            engine.completeBreak()
+        }
+        engine.updatePreferences(longEnabledPrefs().copy(longBreakIntervalCycles = 2))
+        assertEquals(1, engine.shortBreaksSinceLongBreak)
+        engine.onScreenOff()
+        fakeTime.advanceMinutes(6)
+        engine.onScreenOn()
+        assertEquals(0, engine.shortBreaksSinceLongBreak)
+        engine.triggerBreak()
+        assertFalse((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+    }
+
+    @Test
+    fun ideasAreSelectedEvenWhenSuggestionsAreHidden() {
+        val prefs = longEnabledPrefs().copy(breakSuggestionsEnabled = false)
+        val engine = VisionTimerEngine(prefs, timeProvider = { fakeTime.currentMillis })
+        engine.start()
+        engine.triggerBreak()
+        val state = engine.state.value as TimerStatus.RestBreak
+        assertTrue(state.ideaId in BreakIdeaCatalog.shortIdeas.map { it.id })
+        assertEquals(state.ideaId, engine.lastShortIdeaId)
+    }
+
+    @Test
+    fun restoredLastShortIdeaIsNotRepeated() {
+        val last = BreakIdeaCatalog.shortIdeas.first().id
+        val engine = VisionTimerEngine(longEnabledPrefs(), timeProvider = { fakeTime.currentMillis })
+        engine.restore(
+            SessionSnapshot(
+                status = TimerStatus.Working(remainingSeconds = 600, elapsedSeconds = 600, totalSeconds = 1200),
+                isSessionActive = true,
+                bootCount = 1,
+                screenOffAtMs = 0L,
+                shortBreaksSinceLongBreak = 0,
+                lastShortIdeaId = last,
+                lastLongIdeaId = null
+            )
+        )
+        engine.triggerBreak()
+        val state = engine.state.value as TimerStatus.RestBreak
+        assertFalse(state.isLongBreak)
+        assertNotEquals(last, state.ideaId)
+        assertTrue(state.ideaId in BreakIdeaCatalog.shortIdeas.map { it.id })
     }
 }

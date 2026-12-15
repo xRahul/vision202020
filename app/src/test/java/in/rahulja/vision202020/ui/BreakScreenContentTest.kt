@@ -159,6 +159,92 @@ class BreakScreenContentTest {
 
     @Test
     @Config(qualifiers = "w392dp-h800dp-port")
+    fun shortBreakShowsSuggestionOnlyWhenEnabled() {
+        composeTestRule.setContent {
+            VisionTheme {
+                BreakScreenContent(
+                    remainingSeconds = 15,
+                    totalSeconds = 20,
+                    suggestionText = "Find the farthest thing you can see.",
+                    showSuggestion = true,
+                    onSkip = {},
+                    onSnooze = {}
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Find the farthest thing you can see.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rest Your Eyes").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w392dp-h800dp-port")
+    fun shortBreakHidesSuggestionWhenDisabled() {
+        composeTestRule.setContent {
+            VisionTheme {
+                BreakScreenContent(
+                    remainingSeconds = 15,
+                    totalSeconds = 20,
+                    suggestionText = "Find the farthest thing you can see.",
+                    showSuggestion = false,
+                    onSkip = {},
+                    onSnooze = {}
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Find the farthest thing you can see.").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Rest Your Eyes").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w392dp-h620dp-port")
+    fun longBreakShowsTitleBodyAndFormattedCountdown() {
+        composeTestRule.setContent {
+            VisionTheme {
+                BreakScreenContent(
+                    remainingSeconds = 125,
+                    totalSeconds = 300,
+                    isLongBreak = true,
+                    suggestionTitle = "Look far",
+                    suggestionText = "Find the farthest point you can see and let your eyes rest there.",
+                    showSuggestion = true,
+                    onSkip = {},
+                    onSnooze = {}
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Long Break").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Look far").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Find the farthest point you can see and let your eyes rest there.")
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("2 minutes 5 seconds remaining").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Snooze 5m").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Skip Break").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h392dp-land")
+    fun longBreakShowsFallbackWhenSuggestionsDisabled() {
+        composeTestRule.setContent {
+            VisionTheme {
+                BreakScreenContent(
+                    remainingSeconds = 300,
+                    totalSeconds = 300,
+                    isLongBreak = true,
+                    suggestionTitle = "Look far",
+                    suggestionText = "Find the farthest point you can see.",
+                    showSuggestion = false,
+                    onSkip = {},
+                    onSnooze = {}
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Long Break").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rest your eyes and look into the distance.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Look far").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w392dp-h800dp-port")
     fun countdownIsPoliteLiveRegion() {
         var remaining by mutableIntStateOf(15)
         composeTestRule.setContent {

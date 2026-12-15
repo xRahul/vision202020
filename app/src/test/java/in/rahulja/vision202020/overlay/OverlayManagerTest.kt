@@ -147,6 +147,32 @@ class OverlayManagerTest {
     }
 
     @Test
+    fun longBreakIdeaAndSuggestionUpdateWhileShowing() {
+        ShadowSettings.setCanDrawOverlays(true)
+        overlayManager.showBreakOverlay(remainingSeconds = 20, onSkip = {}, onSnooze = {})
+        assertEquals(false, overlayManager.isLongBreakFlow.value)
+        assertEquals(null, overlayManager.ideaIdFlow.value)
+        assertEquals(true, overlayManager.showSuggestionFlow.value)
+
+        overlayManager.showBreakOverlay(
+            remainingSeconds = 125,
+            totalSeconds = 300,
+            isLongBreak = true,
+            ideaId = "long_look_far",
+            showSuggestion = false,
+            onSkip = {},
+            onSnooze = {}
+        )
+
+        assertTrue(overlayManager.isLongBreakFlow.value)
+        assertEquals("long_look_far", overlayManager.ideaIdFlow.value)
+        assertEquals(false, overlayManager.showSuggestionFlow.value)
+        assertEquals(125, overlayManager.remainingSecondsFlow.value)
+        assertEquals(300, overlayManager.totalSecondsFlow.value)
+        overlayManager.dismissOverlay()
+    }
+
+    @Test
     fun addViewFailureDestroysLifecycle() {
         ShadowSettings.setCanDrawOverlays(true)
         val failing = mockk<WindowManager>(relaxed = true)

@@ -6,11 +6,12 @@
     <string name="tile_paused">Paused (%s)</string>
     <string name="tile_rest">Rest: %ds</string>
     <string name="tile_snoozed">Snoozed (%s)</string>
+    <string name="tile_long_rest">Long break: %s</string>
 
     <string name="channel_timer_name">Active Vision Session</string>
     <string name="channel_timer_desc">Displays the ongoing 20-minute countdown.</string>
     <string name="channel_break_name">20-20-20 Eye Rest Alerts</string>
-    <string name="channel_break_desc">Alerts when it is time to take a 20-second eye rest break.</string>
+    <string name="channel_break_desc">Alerts when it is time to take a short or long eye rest break.</string>
 
     <string name="notif_title_working">Vision 20-20-20 Active</string>
     <string name="notif_content_working">%s remaining before eye rest</string>
@@ -20,6 +21,8 @@
     <string name="notif_content_break">Look 20 feet away: %s left</string>
     <string name="notif_title_snoozed">Break Snoozed</string>
     <string name="notif_content_snoozed">%s remaining until next reminder</string>
+    <string name="notif_title_long_break">Long Break Time</string>
+    <string name="notif_content_long_break">Rest your eyes: %s left</string>
     <string name="notif_title_idle">Vision 20-20-20</string>
     <string name="notif_content_idle">Tap to start protecting your eyes</string>
 
@@ -31,8 +34,11 @@
     <string name="action_stop">Stop</string>
     <string name="action_snooze">Snooze %dm</string>
     <string name="action_looked_away">I Looked Away</string>
+    <string name="action_break_done">Done</string>
     <string name="break_alert_title">Time for 20-20-20 Eye Rest!</string>
     <string name="break_alert_content">Gaze at an object 20 feet away for 20 seconds.</string>
+    <string name="break_alert_long_title">Time for a Long Break</string>
+    <string name="break_alert_long_content">Step away and rest your eyes.</string>
 
     <!-- Main screen -->
     <string name="mode_badge">Mobile Screen Guard Active</string>
@@ -40,6 +46,7 @@
     <string name="subtitle_paused">Paused</string>
     <string name="subtitle_paused_screen_off">Paused (Screen Off)</string>
     <string name="subtitle_break">Eye Rest Break</string>
+    <string name="subtitle_long_break">Long Break</string>
     <string name="subtitle_snoozed">Break Snoozed</string>
     <string name="subtitle_ready">Ready to Start</string>
     <string name="action_start_session">Start Session</string>
@@ -73,11 +80,23 @@
     <string name="mobile_card_body">Vision 20-20-20 counts active screen time while unlocked, sleeps with zero battery impact while locked, and auto-resets when you take a natural break.</string>
     <string name="durations_title">Work &amp; Rest Durations</string>
     <string name="work_duration_label">Work Duration (Standard 20m):</string>
-    <string name="rest_duration_label">Rest Duration (Standard 20s):</string>
+    <string name="rest_duration_label">Short Rest Duration (Standard 20s):</string>
     <string name="natural_break_title">Natural Break Reset Threshold</string>
     <string name="natural_break_body">Locking your phone for this long resets the 20m work timer:</string>
+    <string name="long_break_title">Long Breaks</string>
+    <string name="long_break_label">Longer break every few cycles</string>
+    <string name="long_break_body">When on, every chosen cycle ends with a longer rest. This is off by default.</string>
+    <string name="long_break_interval_label">Interval (cycles):</string>
+    <string name="long_break_duration_label">Long break duration:</string>
+    <plurals name="long_interval_cycles">
+        <item quantity="one">%d cycle</item>
+        <item quantity="other">%d cycles</item>
+    </plurals>
+    <string name="break_suggestions_title">Break Suggestions</string>
+    <string name="break_suggestions_label">Show a short suggestion during breaks</string>
+    <string name="break_suggestions_body">Suggestions appear only on the break screen.</string>
     <string name="enforcement_title">Break Enforcement</string>
-    <string name="enforcement_blocker">Full-Screen Blocker (20s)</string>
+    <string name="enforcement_blocker">Full-Screen Blocker</string>
     <string name="enforcement_notification">Notification Only</string>
     <string name="strict_mode_label">Strict Mode (Hold 2s to skip)</string>
     <string name="snooze_title">Snooze Duration</string>
@@ -106,7 +125,7 @@
     <string name="permission_notification_title">Notification Permission Needed</string>
     <string name="permission_notification_body">Allow notifications so Vision 20-20-20 can display the ongoing session timer and rest alerts.</string>
     <string name="permission_overlay_title">Overlay Permission Needed</string>
-    <string name="permission_overlay_body">To show the 20-second blocker over reading apps, please allow \'Display over other apps\'.</string>
+    <string name="permission_overlay_body">To show the break blocker over reading apps, please allow \'Display over other apps\'.</string>
     <string name="permission_fullscreen_title">Full-Screen Break Alerts</string>
     <string name="permission_fullscreen_body">Android needs your permission to show the eye-rest screen over the lock screen. Without it, breaks appear as a notification.</string>
     <string name="permission_enable_notifications">Enable Notifications</string>
@@ -123,6 +142,9 @@
     <string name="break_rest_eyes">Rest Your Eyes</string>
     <string name="break_guidance">Look at an object 20 feet (6m) away.\nBlink slowly and breathe deeply.</string>
     <string name="break_seconds">seconds</string>
+    <string name="break_remaining">remaining</string>
+    <string name="break_long_title">Long Break</string>
+    <string name="break_long_fallback">Rest your eyes and look into the distance.</string>
     <string name="break_snooze">Snooze %dm</string>
     <string name="break_hold_skip">Hold 2s to Skip</string>
     <string name="break_keep_holding">Keep holding\u2026</string>
@@ -133,12 +155,75 @@
     <string name="break_skip_confirm_action">Skip</string>
     <string name="break_skip_confirm_cancel">Keep resting</string>
 
+    <string name="break_tip_distance_farthest">Find the farthest thing you can see and let your eyes rest there.</string>
+    <string name="break_tip_distance_across_room">Look across the room and focus on something beyond this screen.</string>
+    <string name="break_tip_distance_window">If you can see a window, pick the most distant detail through it.</string>
+    <string name="break_tip_distance_far_wall">Let your eyes settle on the far wall for a few slow breaths.</string>
+    <string name="break_tip_distance_twenty_feet">Look at something at least 20 feet (6 m) away and hold your gaze.</string>
+    <string name="break_tip_distance_farthest_view">Turn toward the farthest view you have and let your eyes soften.</string>
+    <string name="break_tip_blink_slow_full">Blink slowly and fully a few times; let your eyelids close all the way.</string>
+    <string name="break_tip_blink_close_breaths">Close your eyes for three slow breaths and let them rest.</string>
+    <string name="break_tip_blink_three_slow">Do three slow blinks: close gently, pause, then open.</string>
+    <string name="break_tip_blink_natural_refresh">Look away and blink naturally; let your eyes refresh.</string>
+    <string name="break_tip_blink_close_pause_open">Let your eyes close completely, pause, and open them slowly.</string>
+    <string name="break_tip_blink_unhurried">Ease your gaze off the screen and blink a few unhurried times.</string>
+    <string name="break_tip_breath_jaw">Unclench your jaw and let your tongue rest.</string>
+    <string name="break_tip_breath_forehead">Relax your forehead and the space between your eyebrows.</string>
+    <string name="break_tip_breath_nose_longer_exhale">Take a slow breath in through your nose; make the exhale longer.</string>
+    <string name="break_tip_breath_shoulders_exhale">Let your shoulders drop and breathe out slowly.</string>
+    <string name="break_tip_breath_face_relax">Soften your gaze and let your whole face relax.</string>
+    <string name="break_tip_breath_four_six">Breathe in slowly and let the breath out even slower.</string>
+    <string name="break_tip_posture_tall">Sit or stand tall without straining; let your spine lengthen.</string>
+    <string name="break_tip_posture_shoulders_roll">Roll your shoulders back slowly, then let them drop.</string>
+    <string name="break_tip_posture_back_rest">Rest your back against the chair and let your shoulders settle.</string>
+    <string name="break_tip_posture_face_screen">Face your screen straight on instead of turning your neck.</string>
+    <string name="break_tip_posture_screen_farther">Move the screen a little farther back if you are leaning in.</string>
+    <string name="break_tip_posture_feet_flat">Let your feet rest flat on the floor if you are seated.</string>
+    <string name="break_tip_hands_open_close">Open and close your hands slowly, then let them hang loose.</string>
+    <string name="break_tip_hands_fingers_wide">Stretch your fingers wide, then relax them completely.</string>
+    <string name="break_tip_hands_shake">Shake out your hands and forearms gently.</string>
+    <string name="break_tip_hands_wrists_rest">Rest your wrists and unclench your grip.</string>
+    <string name="break_tip_hands_arms_hang">Let your arms hang down and feel their weight.</string>
+    <string name="break_tip_hands_flex_wrists">Extend your arms and gently flex your wrists a few times.</string>
+    <string name="break_tip_attention_farthest_sound">Listen for the farthest sound you can hear.</string>
+    <string name="break_tip_attention_five_non_screens">Look away and notice five things that are not screens.</string>
+    <string name="break_tip_attention_quiet_break">Let this break be quiet: no planning, no scrolling.</string>
+    <string name="break_tip_attention_soften_focus">Soften your focus and let your attention rest on one thing.</string>
+    <string name="break_tip_attention_breath_room">Drop your attention to your breath, then back to the room.</string>
+    <string name="break_tip_attention_rest_reading">Give your eyes a rest from reading for the next 20 seconds.</string>
+
+    <string name="break_long_look_far_title">Look far</string>
+    <string name="break_long_look_far_body">Find the farthest point you can see—out a window, across the room, or toward the horizon. Let your eyes rest there for a few slow breaths.</string>
+    <string name="break_long_close_eyes_title">Close your eyes</string>
+    <string name="break_long_close_eyes_body">Let your eyelids close and stay closed for a minute. Keep your jaw loose and breathe at an easy pace.</string>
+    <string name="break_long_walk_loop_title">Walk a slow loop</string>
+    <string name="break_long_walk_loop_body">Stand up if you can and walk one slow loop around your space. Leave your phone behind and let your gaze drift.</string>
+    <string name="break_long_step_outside_title">Step outside</string>
+    <string name="break_long_step_outside_body">If you can, step outside or open a window. Breathe slowly and look into the distance—never directly at the sun.</string>
+    <string name="break_long_open_chest_title">Open your chest</string>
+    <string name="break_long_open_chest_body">Sit or stand tall. Roll your shoulders back and down a few times, then let your arms rest by your sides.</string>
+    <string name="break_long_reach_overhead_title">Reach overhead</string>
+    <string name="break_long_reach_overhead_body">Reach both arms overhead and lengthen through your spine. Lower them slowly and let your shoulders drop.</string>
+    <string name="break_long_hands_wrists_title">Hands and wrists</string>
+    <string name="break_long_hands_wrists_body">Hold your arms out and stretch your fingers wide. Open and close them slowly, then shake your hands loose.</string>
+    <string name="break_long_refill_glass_title">Refill your glass</string>
+    <string name="break_long_refill_glass_body">Step away from the screen and refill your glass if you can. Drink a few sips slowly before you return.</string>
+    <string name="break_long_screen_distance_title">Check your screen distance</string>
+    <string name="break_long_screen_distance_body">Sit back and extend one arm toward your screen. If your fingertips reach it easily, move the screen farther away.</string>
+    <string name="break_long_breathe_four_six_title">Breathe 4–6</string>
+    <string name="break_long_breathe_four_six_body">Breathe in through your nose for four seconds, then out for six. Repeat four times at an easy pace.</string>
+    <string name="break_long_listen_outward_title">Listen outward</string>
+    <string name="break_long_listen_outward_body">Close your eyes or soften your gaze. Find the farthest sound you can hear and listen without naming it.</string>
+    <string name="break_long_empty_minute_title">Let it be empty</string>
+    <string name="break_long_empty_minute_body">Do nothing productive for a minute. No planning, no scrolling, no catching up—just let your eyes rest.</string>
+
     <!-- Widget -->
     <string name="widget_description">Quickly check eye break status and control the timer.</string>
     <string name="widget_title">Vision 20-20-20</string>
     <string name="widget_remaining">%s remaining</string>
     <string name="widget_paused">Paused: %s</string>
     <string name="widget_break">Rest eyes: %ds</string>
+    <string name="widget_long_break">Long break: %s</string>
     <string name="widget_snoozed">Snoozed: %s</string>
     <string name="widget_idle">20-20-20 Ready</string>
     <string name="widget_start">Start</string>

@@ -87,4 +87,12 @@ class MainViewModel(private val repository: PreferencesRepository) : ViewModel()
     fun setAppTheme(theme: AppThemeMode) = updatePreference { repository.updateAppTheme(theme) }
 
     fun setStartOnBoot(enabled: Boolean) = updatePreference { repository.updateStartOnBoot(enabled) }
+
+    fun setLongBreaksEnabled(enabled: Boolean) = updatePreference { repository.updateLongBreaksEnabled(enabled) }
+
+    fun setLongBreakIntervalCycles(cycles: Int) = updatePreference { repository.updateLongBreakIntervalCycles(cycles) }
+
+    fun setLongBreakDurationMinutes(minutes: Int) = updatePreference { repository.updateLongBreakDurationMinutes(minutes) }
+
+    fun setBreakSuggestionsEnabled(enabled: Boolean) = updatePreference { repository.updateBreakSuggestionsEnabled(enabled) }
 }
