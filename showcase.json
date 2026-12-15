@@ -1,0 +1,34 @@
+{
+  "title": "Vision 20-20-20",
+  "shortTitle": "Vision 20-20-20",
+  "tagline": "Prevent digital eye strain with the science-backed 20-20-20 rule. 100% offline.",
+  "summary": "Staring at screens all day strains your eyes. Vision 20-20-20 counts 20 minutes of work, then prompts a 20-second break looking 20 feet away — with no floating clutter over your apps and no network permission at all.",
+  "features": [
+    "Nothing floats over your apps while you work",
+    "20-second guided break overlay with breathing cue",
+    "Timer pauses when the screen turns off",
+    "100% offline: no internet permission, no tracking, no ads"
+  ],
+  "stack": [
+    "Kotlin",
+    "Jetpack Compose",
+    "Glance",
+    "WorkManager"
+  ],
+  "kind": "android-app",
+  "image": {
+    "src": "fastlane/metadata/android/en-US/images/phoneScreenshots/02-working-session.png",
+    "width": 1080,
+    "height": 2400
+  },
+  "imageAlt": "Vision 20-20-20 working session screen showing the 20-minute timer",
+  "diagram": {
+    "src": "docs/showcase/architecture.png",
+    "alt": "Vision 20-20-20 state flow diagram",
+    "width": 680,
+    "height": 661
+  },
+  "diagramAlt": "State flow from idle through working session and break overlay and back",
+  "architecture": "A monotonic-clock timer ticks only while the screen is on. On completion a full-screen-intent notification (or overlay if unlocked) starts the break state; snooze and strict-mode hold-to-skip are handled by the timer engine, settings persist in DataStore, and a Glance widget plus Quick Settings tile mirror the same state.",
+  "links": {}
+}
