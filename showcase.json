@@ -17,11 +17,11 @@
   ],
   "kind": "android-app",
   "image": {
-    "src": "fastlane/metadata/android/en-US/images/phoneScreenshots/02-working-session.png",
+    "src": "docs/showcase/hero.png",
     "width": 1080,
-    "height": 2400
+    "height": 2244
   },
-  "imageAlt": "Vision 20-20-20 working session screen showing the 20-minute timer",
+  "imageAlt": "Vision 20-20-20 working session screen with the 20-minute countdown ring",
   "diagram": {
     "src": "docs/showcase/architecture.png",
     "alt": "Vision 20-20-20 state flow diagram",
@@ -30,5 +30,30 @@
   },
   "diagramAlt": "State flow from idle through working session and break overlay and back",
   "architecture": "A monotonic-clock timer ticks only while the screen is on. On completion a full-screen-intent notification (or overlay if unlocked) starts the break state; snooze and strict-mode hold-to-skip are handled by the timer engine, settings persist in DataStore, and a Glance widget plus Quick Settings tile mirror the same state.",
-  "links": {}
+  "links": {
+    "store": "https://f-droid.org/packages/in.rahulja.vision202020/",
+    "releases": "https://github.com/xRahul/vision202020/releases/latest"
+  },
+  "license": "GPL-3.0",
+  "problem": "Long screen sessions cut blinking and strain the eyes. Many break reminders add floating bubbles or need network access, replacing one distraction with another.",
+  "architectureLay": "A single offline timer counts screen-on time and, at 20 minutes, guides a 20-second look-away break. The same state powers the app, home-screen widget and Quick Settings tile.",
+  "decisions": [
+    "A monotonic clock makes the timer immune to system clock changes.",
+    "Nothing floats over other apps during work; the break screen appears only when it is time to rest.",
+    "One TimerEngine drives the Compose UI, Glance widget and Quick Settings tile."
+  ],
+  "faqs": [
+    {
+      "q": "Does it need internet permission?",
+      "a": "No. INTERNET is not declared in the manifest. The app works fully offline with no tracking and no ads."
+    },
+    {
+      "q": "Does the timer run when my screen is off?",
+      "a": "No. A screen-aware timer ticks only while the screen is on and resets after a long lock as a natural break."
+    },
+    {
+      "q": "Can I skip a break?",
+      "a": "In Strict Mode, hold the skip button for two seconds. Snooze remains available."
+    }
+  ]
 }
