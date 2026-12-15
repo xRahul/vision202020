@@ -1,0 +1,4 @@
+- cancel in-flight vibration before each play
+- vibration intensity chips with preview
+- tiered haptics playback with primitive compositions
+- add VibrationIntensity preference with legacy migration
