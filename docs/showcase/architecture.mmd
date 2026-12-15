@@ -1,10 +1,5 @@
-flowchart TD
-    A["Idle"] -->|"Tap Start, screen on"| B["Working"]
-    B -->|"20 min expires"| C["Break due"]
-    C -->|"Notify or overlay"| D["Break overlay"]
-    D -->|"Relax 20 s, look 20 ft away"| E["Relax complete"]
-    E -->|"Resume timer"| B
-    B -->|"Screen off"| F["Paused"]
-    F -->|"Screen on"| B
-    B -->|"Locked 5 min or more"| G["Natural break reset"]
-    G -->|"Fresh session"| A
+flowchart TB
+  idle["Idle"] --> working["Working session<br/>pauses when screen is off"]
+  working --> done["20 minutes done"]
+  done --> overlay["Rest overlay<br/>look 20 ft away · 20 seconds"]
+  overlay --> working
