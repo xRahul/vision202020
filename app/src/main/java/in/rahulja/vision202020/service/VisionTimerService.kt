@@ -121,7 +121,7 @@ class VisionTimerService : Service() {
         timerStateMutator = storeImpl
         engine.onBreakCompleted = { audible ->
             if (audible) {
-                soundAlertHelper.playBreakEnded(currentPrefs.soundEnabled, currentPrefs.vibrationEnabled)
+                soundAlertHelper.playBreakEnded(currentPrefs.soundEnabled, currentPrefs.vibrationIntensity)
             }
         }
 
@@ -580,7 +580,7 @@ class VisionTimerService : Service() {
                 if (previousStatus !is TimerStatus.RestBreak) {
                     soundAlertHelper.playBreakStarted(
                         currentPrefs.soundEnabled,
-                        currentPrefs.vibrationEnabled
+                        currentPrefs.vibrationIntensity
                     )
                 }
 
