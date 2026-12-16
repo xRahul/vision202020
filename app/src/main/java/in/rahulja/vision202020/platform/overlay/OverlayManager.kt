@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.overlay
+package `in`.rahulja.vision202020.platform.overlay
 
 import android.content.Context
 import android.content.res.Configuration

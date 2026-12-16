@@ -5,7 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

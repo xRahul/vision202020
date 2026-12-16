@@ -1,5 +1,4 @@
 package `in`.rahulja.vision202020.ui
-
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -10,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import `in`.rahulja.vision202020.platform.overlay.OverlayManager
 import `in`.rahulja.vision202020.ui.breakui.BreakScreenContent
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import org.junit.Assert.assertEquals

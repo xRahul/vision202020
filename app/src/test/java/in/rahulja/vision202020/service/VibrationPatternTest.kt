@@ -1,7 +1,9 @@
 package `in`.rahulja.vision202020.service
-
 import android.os.VibrationEffect
 import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
+import `in`.rahulja.vision202020.platform.sound.HapticTier
+import `in`.rahulja.vision202020.platform.sound.VibrationEvent
+import `in`.rahulja.vision202020.platform.sound.VibrationSpecs
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

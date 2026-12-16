@@ -3,7 +3,7 @@ package `in`.rahulja.vision202020.ui.text
 import android.content.Context
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 
 /** Single source of status-to-text mapping for glanceable surfaces such as the widget. */
 object TimerStatusText {

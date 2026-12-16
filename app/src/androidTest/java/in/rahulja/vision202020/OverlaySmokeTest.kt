@@ -13,7 +13,7 @@ import androidx.test.uiautomator.Until
 import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
 import `in`.rahulja.vision202020.data.preferences.dataStore
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import `in`.rahulja.vision202020.service.VisionTimerService
 import kotlinx.coroutines.runBlocking
 import org.junit.After

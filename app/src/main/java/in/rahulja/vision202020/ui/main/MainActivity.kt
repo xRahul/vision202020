@@ -17,7 +17,7 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.rahulja.vision202020.app.appContainer
-import `in`.rahulja.vision202020.service.SoundAlertHelper
+import `in`.rahulja.vision202020.platform.sound.SoundAlertHelper
 import `in`.rahulja.vision202020.ui.settings.SettingsScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 

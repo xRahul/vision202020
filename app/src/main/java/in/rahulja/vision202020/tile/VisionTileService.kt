@@ -13,8 +13,8 @@ import android.util.Log
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.app.appContainer
 import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
+import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.service.NotificationHelper
 import `in`.rahulja.vision202020.service.runCatchingCancellable
 import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
 import `in`.rahulja.vision202020.ui.main.MainActivity
@@ -177,7 +177,7 @@ open class VisionTileService : TileService() {
             )
 
             is TimerStatus.Working -> {
-                val formatted = NotificationHelper.formatTime(status.remainingSeconds)
+                val formatted = TimeFormatter.format(status.remainingSeconds)
                 if (status.isScreenPaused) {
                     Pair(Tile.STATE_INACTIVE, context.getString(R.string.tile_paused, formatted))
                 } else {
@@ -190,7 +190,7 @@ open class VisionTileService : TileService() {
                 if (status.isLongBreak) {
                     context.getString(
                         R.string.tile_long_rest,
-                        NotificationHelper.formatTime(status.remainingSeconds)
+                        TimeFormatter.format(status.remainingSeconds)
                     )
                 } else {
                     context.getString(R.string.tile_rest, status.remainingSeconds)
@@ -201,7 +201,7 @@ open class VisionTileService : TileService() {
                 Tile.STATE_ACTIVE,
                 context.getString(
                     R.string.tile_snoozed,
-                    NotificationHelper.formatTime(status.remainingSeconds)
+                    TimeFormatter.format(status.remainingSeconds)
                 )
             )
         }

@@ -16,6 +16,7 @@ import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStateStore
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
+import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -197,8 +198,7 @@ class VisionTimerServiceToggleTest {
         service.beforeRestoreLoad = { gate.await() }
         var breakEndedCalls = 0
         controller.create().startCommand(0, 1)
-        val engineField = VisionTimerService::class.java.getDeclaredField("engine").apply { isAccessible = true }
-        (engineField.get(service) as VisionTimerEngine).onBreakCompleted = { breakEndedCalls++ }
+        service.controller.engine.onBreakCompleted = { breakEndedCalls++ }
         controller.withIntent(intent(VisionTimerService.ACTION_COMPLETE_BREAK)).startCommand(0, 2)
         gate.complete(Unit)
 

@@ -61,7 +61,7 @@ import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import `in`.rahulja.vision202020.ui.components.PermissionGateCard
 import `in`.rahulja.vision202020.ui.spokenTimeRemaining
 

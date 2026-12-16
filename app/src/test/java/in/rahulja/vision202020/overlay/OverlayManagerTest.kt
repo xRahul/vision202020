@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import `in`.rahulja.vision202020.domain.timer.BreakKind
+import `in`.rahulja.vision202020.platform.overlay.OverlayManager
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot

@@ -73,7 +73,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.rahulja.vision202020.R
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import `in`.rahulja.vision202020.ui.spokenTimeRemaining
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull

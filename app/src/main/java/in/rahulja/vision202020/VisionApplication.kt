@@ -5,7 +5,7 @@ import `in`.rahulja.vision202020.app.AppContainer
 import `in`.rahulja.vision202020.crash.CrashLogWriter
 import `in`.rahulja.vision202020.data.preferences.dataStore
 import `in`.rahulja.vision202020.domain.timer.TimerStateStoreImpl
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import `in`.rahulja.vision202020.service.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
