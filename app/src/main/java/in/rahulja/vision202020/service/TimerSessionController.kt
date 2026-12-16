@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.ServiceCompat
 import `in`.rahulja.vision202020.data.session.currentBootCount
+import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
 import `in`.rahulja.vision202020.domain.port.SessionRepository
 import `in`.rahulja.vision202020.domain.settings.PreferencesRepository
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
@@ -21,6 +22,7 @@ import `in`.rahulja.vision202020.domain.timer.TimerStateMutator
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
 import `in`.rahulja.vision202020.domain.timer.sessionKey
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import `in`.rahulja.vision202020.platform.overlay.OverlayManager
 import `in`.rahulja.vision202020.platform.sound.SoundAlertHelper
@@ -323,7 +325,11 @@ class TimerSessionController(
     private fun completeBreakGated(fromBreakUi: Boolean) {
         // A stale action must not reset a Working or Snoozed session or play the break-ended alert.
         if (engine.state.value !is TimerStatus.RestBreak) return
-        if (blockedByStrictMode() && !fromBreakUi) delivery.repostBreakAlert() else engine.completeBreak()
+        if (BreakActionPolicy.canCompleteBreak(currentPrefs.strictMode, fromBreakUi)) {
+            engine.completeBreak()
+        } else {
+            delivery.repostBreakAlert()
+        }
     }
 
     /** Stops the service when no session is live and no command is waiting. Returns whether it stopped. */
@@ -344,8 +350,16 @@ class TimerSessionController(
     internal fun resolveToggle() {
         when (val status = engine.state.value) {
             is TimerStatus.Idle -> startTimer()
+
             is TimerStatus.Working -> if (status.isScreenPaused) engine.resume() else engine.pause()
-            is TimerStatus.RestBreak -> if (currentPrefs.strictMode) delivery.repostBreakAlert() else engine.completeBreak()
+
+            is TimerStatus.RestBreak ->
+                if (BreakActionPolicy.canCompleteBreak(currentPrefs.strictMode, fromBreakUi = false)) {
+                    engine.completeBreak()
+                } else {
+                    delivery.repostBreakAlert()
+                }
+
             is TimerStatus.Snoozed -> engine.triggerBreak()
         }
     }
@@ -354,8 +368,6 @@ class TimerSessionController(
     internal fun onUserPresent() {
         if (engine.state.value is TimerStatus.RestBreak) delivery.handleStateChange(engine.state.value)
     }
-
-    private fun blockedByStrictMode(): Boolean = currentPrefs.strictMode && engine.state.value is TimerStatus.RestBreak
 
     private fun startTimer() {
         sessionStopped = false
@@ -377,8 +389,8 @@ class TimerSessionController(
         overlayManager.dismissOverlay()
         val notificationManager =
             service.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
-        notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+        notificationManager.cancel(NotificationChannels.TIMER_ID)
+        notificationManager.cancel(NotificationChannels.BREAK_ID)
         foregroundStarted = false
         delivery.updateWidget(force = true)
         // Await the lane clear (bounded) before stopSelf, so process death in between cannot
@@ -408,7 +420,7 @@ class TimerSessionController(
         try {
             ServiceCompat.startForeground(
                 service,
-                NotificationHelper.NOTIFICATION_ID_TIMER,
+                NotificationChannels.TIMER_ID,
                 initialNotification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             )

@@ -3,6 +3,7 @@ package `in`.rahulja.vision202020.ui.main
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import `in`.rahulja.vision202020.domain.port.TimerCommands
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.settings.PreferencesRepository
@@ -20,11 +21,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class MainViewModel(private val repository: PreferencesRepository, timerStateStore: TimerStateStore) : ViewModel() {
+class MainViewModel(
+    private val repository: PreferencesRepository,
+    timerStateStore: TimerStateStore,
+    private val timerCommands: TimerCommands
+) : ViewModel() {
 
     val timerStatus: StateFlow<TimerStatus> = timerStateStore.state
 
@@ -54,6 +60,15 @@ class MainViewModel(private val repository: PreferencesRepository, timerStateSto
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = STRICT_SAFE_PREFERENCES
         )
+
+    /** Combined immutable screen state for the main screen (single collection point). */
+    val uiState: StateFlow<MainUiState> = combine(timerStatus, userPreferences) { status, preferences ->
+        MainUiState(status = status, preferences = preferences)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = MainUiState(preferences = STRICT_SAFE_PREFERENCES)
+    )
 
     private companion object {
         const val TAG = "MainViewModel"
@@ -99,4 +114,16 @@ class MainViewModel(private val repository: PreferencesRepository, timerStateSto
     fun setLongBreakDurationMinutes(minutes: Int) = updatePreference { repository.updateLongBreakDurationMinutes(minutes) }
 
     fun setBreakSuggestionsEnabled(enabled: Boolean) = updatePreference { repository.updateBreakSuggestionsEnabled(enabled) }
+
+    fun startTimer() = timerCommands.start()
+
+    fun pauseTimer() = timerCommands.pause()
+
+    fun resumeTimer() = timerCommands.resume()
+
+    fun resetTimer() = timerCommands.reset()
+
+    fun stopTimer() = timerCommands.stop()
+
+    fun triggerBreak() = timerCommands.triggerBreak()
 }

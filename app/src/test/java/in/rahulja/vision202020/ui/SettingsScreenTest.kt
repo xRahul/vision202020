@@ -21,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
+import `in`.rahulja.vision202020.ui.settings.SettingsActions
 import `in`.rahulja.vision202020.ui.settings.SettingsScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,20 +51,22 @@ class SettingsScreenTest {
             VisionTheme {
                 SettingsScreen(
                     preferences = UserPreferences(),
-                    onWorkDurationChanged = {},
-                    onRestDurationChanged = {},
-                    onNaturalBreakChanged = {},
-                    onSnoozeChanged = {},
-                    onEnforcementModeChanged = {},
-                    onStrictModeChanged = {
-                        strictChanged = it
-                        strictCallCount++
-                    },
-                    onSoundChanged = {},
-                    onVibrationIntensityChanged = {},
-                    onStartOnBootChanged = {},
-                    onAppThemeChanged = {},
-                    onBack = {}
+                    actions = SettingsActions(
+                        onWorkDurationChanged = {},
+                        onRestDurationChanged = {},
+                        onNaturalBreakChanged = {},
+                        onSnoozeChanged = {},
+                        onEnforcementModeChanged = {},
+                        onStrictModeChanged = {
+                            strictChanged = it
+                            strictCallCount++
+                        },
+                        onSoundChanged = {},
+                        onVibrationIntensityChanged = {},
+                        onStartOnBootChanged = {},
+                        onAppThemeChanged = {},
+                        onBack = {}
+                    )
                 )
             }
         }
@@ -86,18 +89,20 @@ class SettingsScreenTest {
             VisionTheme {
                 SettingsScreen(
                     preferences = UserPreferences(),
-                    onWorkDurationChanged = {},
-                    onRestDurationChanged = {},
-                    onNaturalBreakChanged = {},
-                    onSnoozeChanged = {},
-                    onEnforcementModeChanged = {},
-                    onStrictModeChanged = {},
-                    onSoundChanged = {},
-                    onVibrationIntensityChanged = {},
-                    onStartOnBootChanged = {},
-                    onAppThemeChanged = {},
-                    onBack = {},
-                    preferencesErrorEvents = events
+                    actions = SettingsActions(
+                        onWorkDurationChanged = {},
+                        onRestDurationChanged = {},
+                        onNaturalBreakChanged = {},
+                        onSnoozeChanged = {},
+                        onEnforcementModeChanged = {},
+                        onStrictModeChanged = {},
+                        onSoundChanged = {},
+                        onVibrationIntensityChanged = {},
+                        onStartOnBootChanged = {},
+                        onAppThemeChanged = {},
+                        onBack = {},
+                        preferencesErrorEvents = events
+                    )
                 )
             }
         }
@@ -121,33 +126,35 @@ class SettingsScreenTest {
             VisionTheme {
                 SettingsScreen(
                     preferences = prefs,
-                    onWorkDurationChanged = {},
-                    onRestDurationChanged = {},
-                    onNaturalBreakChanged = {},
-                    onSnoozeChanged = {},
-                    onEnforcementModeChanged = {},
-                    onStrictModeChanged = {},
-                    onSoundChanged = {},
-                    onVibrationIntensityChanged = {},
-                    onStartOnBootChanged = {},
-                    onAppThemeChanged = {},
-                    onLongBreaksEnabledChanged = {
-                        enabledChanged = it
-                        prefs = prefs.copy(longBreaksEnabled = it)
-                    },
-                    onLongBreakIntervalChanged = {
-                        intervalChanged = it
-                        prefs = prefs.copy(longBreakIntervalCycles = it)
-                    },
-                    onLongBreakDurationChanged = {
-                        durationChanged = it
-                        prefs = prefs.copy(longBreakDurationMinutes = it)
-                    },
-                    onBreakSuggestionsChanged = {
-                        suggestionsChanged = it
-                        prefs = prefs.copy(breakSuggestionsEnabled = it)
-                    },
-                    onBack = {}
+                    actions = SettingsActions(
+                        onWorkDurationChanged = {},
+                        onRestDurationChanged = {},
+                        onNaturalBreakChanged = {},
+                        onSnoozeChanged = {},
+                        onEnforcementModeChanged = {},
+                        onStrictModeChanged = {},
+                        onSoundChanged = {},
+                        onVibrationIntensityChanged = {},
+                        onStartOnBootChanged = {},
+                        onAppThemeChanged = {},
+                        onLongBreaksEnabledChanged = {
+                            enabledChanged = it
+                            prefs = prefs.copy(longBreaksEnabled = it)
+                        },
+                        onLongBreakIntervalChanged = {
+                            intervalChanged = it
+                            prefs = prefs.copy(longBreakIntervalCycles = it)
+                        },
+                        onLongBreakDurationChanged = {
+                            durationChanged = it
+                            prefs = prefs.copy(longBreakDurationMinutes = it)
+                        },
+                        onBreakSuggestionsChanged = {
+                            suggestionsChanged = it
+                            prefs = prefs.copy(breakSuggestionsEnabled = it)
+                        },
+                        onBack = {}
+                    )
                 )
             }
         }
@@ -193,26 +200,28 @@ class SettingsScreenTest {
             VisionTheme {
                 SettingsScreen(
                     preferences = prefs,
-                    onWorkDurationChanged = {},
-                    onRestDurationChanged = {},
-                    onNaturalBreakChanged = {},
-                    onSnoozeChanged = {},
-                    onEnforcementModeChanged = {},
-                    onStrictModeChanged = {
-                        changed["strict"] = it
-                        prefs = prefs.copy(strictMode = it)
-                    },
-                    onSoundChanged = {
-                        changed["sound"] = it
-                        prefs = prefs.copy(soundEnabled = it)
-                    },
-                    onVibrationIntensityChanged = {},
-                    onStartOnBootChanged = {
-                        changed["boot"] = it
-                        prefs = prefs.copy(startOnBoot = it)
-                    },
-                    onAppThemeChanged = {},
-                    onBack = {}
+                    actions = SettingsActions(
+                        onWorkDurationChanged = {},
+                        onRestDurationChanged = {},
+                        onNaturalBreakChanged = {},
+                        onSnoozeChanged = {},
+                        onEnforcementModeChanged = {},
+                        onStrictModeChanged = {
+                            changed["strict"] = it
+                            prefs = prefs.copy(strictMode = it)
+                        },
+                        onSoundChanged = {
+                            changed["sound"] = it
+                            prefs = prefs.copy(soundEnabled = it)
+                        },
+                        onVibrationIntensityChanged = {},
+                        onStartOnBootChanged = {
+                            changed["boot"] = it
+                            prefs = prefs.copy(startOnBoot = it)
+                        },
+                        onAppThemeChanged = {},
+                        onBack = {}
+                    )
                 )
             }
         }
@@ -258,21 +267,23 @@ class SettingsScreenTest {
             VisionTheme {
                 SettingsScreen(
                     preferences = prefs,
-                    onWorkDurationChanged = {},
-                    onRestDurationChanged = {},
-                    onNaturalBreakChanged = {},
-                    onSnoozeChanged = {},
-                    onEnforcementModeChanged = {},
-                    onStrictModeChanged = {},
-                    onSoundChanged = {},
-                    onVibrationIntensityChanged = {
-                        changed = it
-                        prefs = prefs.copy(vibrationIntensity = it)
-                    },
-                    onVibrationPreview = { previewed = it },
-                    onStartOnBootChanged = {},
-                    onAppThemeChanged = {},
-                    onBack = {}
+                    actions = SettingsActions(
+                        onWorkDurationChanged = {},
+                        onRestDurationChanged = {},
+                        onNaturalBreakChanged = {},
+                        onSnoozeChanged = {},
+                        onEnforcementModeChanged = {},
+                        onStrictModeChanged = {},
+                        onSoundChanged = {},
+                        onVibrationIntensityChanged = {
+                            changed = it
+                            prefs = prefs.copy(vibrationIntensity = it)
+                        },
+                        onVibrationPreview = { previewed = it },
+                        onStartOnBootChanged = {},
+                        onAppThemeChanged = {},
+                        onBack = {}
+                    )
                 )
             }
         }

@@ -6,6 +6,7 @@ import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -33,8 +34,8 @@ class NotificationHelperTest {
     fun testNotificationChannelsCreated() {
         notificationHelper.createChannels()
 
-        val timerChannel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_ID_TIMER)
-        val breakChannel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_ID_BREAK)
+        val timerChannel = notificationManager.getNotificationChannel(NotificationChannels.TIMER)
+        val breakChannel = notificationManager.getNotificationChannel(NotificationChannels.BREAK)
 
         assertNotNull("Timer channel must exist", timerChannel)
         assertNotNull("Break channel must exist", breakChannel)
@@ -53,7 +54,7 @@ class NotificationHelperTest {
 
         val notification = notificationHelper.buildTimerNotification(status)
         assertNotNull(notification)
-        assertEquals(NotificationHelper.CHANNEL_ID_TIMER, notification.channelId)
+        assertEquals(NotificationChannels.TIMER, notification.channelId)
         val actions = notification.actions
         assertNotNull(actions)
         // Working state should have Pause, Take Break, Reset, Stop

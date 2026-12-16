@@ -38,6 +38,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.app.appContainer
+import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
 import `in`.rahulja.vision202020.domain.settings.STRICT_SAFE_PREFERENCES
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
@@ -46,7 +47,7 @@ import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.service.runCatchingCancellable
 import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
 import `in`.rahulja.vision202020.ui.main.MainActivity
-import `in`.rahulja.vision202020.ui.text.TimerStatusText
+import `in`.rahulja.vision202020.ui.text.TimerPresentation
 import `in`.rahulja.vision202020.ui.theme.VisionGlanceColorProviders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -82,7 +83,9 @@ class VisionGlanceWidget : GlanceAppWidget() {
             val prefs by safePrefsFlow.collectAsState(initial = initialPrefs)
             val strictMode = prefs.strictMode
             // Strict mode: a tap during a break must not skip, so it opens the break screen instead.
-            val buttonAction = if (strictMode && status is TimerStatus.RestBreak) {
+            val buttonAction = if (
+                BreakActionPolicy.tapAction(strictMode, status) == BreakActionPolicy.TapAction.OPEN_BREAK_SCREEN
+            ) {
                 actionStartActivity(BreakLauncher.intent(context))
             } else {
                 actionRunCallback<WidgetToggleActionCallback>()
@@ -112,7 +115,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
                         Spacer(modifier = GlanceModifier.height(4.dp))
                     }
                     Text(
-                        text = TimerStatusText.title(context, status),
+                        text = TimerPresentation.title(context, status),
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurface,
                             fontSize = 18.sp,
@@ -121,7 +124,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(8.dp))
                     Button(
-                        text = TimerStatusText.actionLabel(context, status, strictMode),
+                        text = TimerPresentation.actionLabel(context, status, strictMode),
                         onClick = buttonAction
                     )
                 }

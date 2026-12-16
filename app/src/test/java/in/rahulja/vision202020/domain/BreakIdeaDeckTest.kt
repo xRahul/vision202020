@@ -1,13 +1,13 @@
 package `in`.rahulja.vision202020.domain
 import `in`.rahulja.vision202020.domain.ideas.BreakIdeaCatalog
-import `in`.rahulja.vision202020.domain.ideas.BreakIdeaPicker
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaDeck
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class BreakIdeaPickerTest {
+class BreakIdeaDeckTest {
 
     @Test
     fun catalogHasBalancedShortPoolAndSeparateLongPool() {
@@ -24,7 +24,7 @@ class BreakIdeaPickerTest {
 
     @Test
     fun pickerNeverRepeatsImmediateShortIdeaAndShufflesWholePoolBeforeRefill() {
-        val picker = BreakIdeaPicker(Random(42))
+        val picker = BreakIdeaDeck(Random(42))
         val picks = List(36) { picker.nextShort() }
         assertEquals(BreakIdeaCatalog.shortIdeas.map { it.id }.toSet(), picks.toSet())
         val all = List(80) { picker.nextShort() }
@@ -35,7 +35,7 @@ class BreakIdeaPickerTest {
 
     @Test
     fun pickerRestoresLastIdsAvoidsRepeatAndAvoidsSameCategoryWhenAvailable() {
-        val picker = BreakIdeaPicker(Random(7))
+        val picker = BreakIdeaDeck(Random(7))
         val restoredShort = BreakIdeaCatalog.shortIdeas.first().id
         val restoredLong = BreakIdeaCatalog.longIdeas.first().id
         picker.restoreLastShortIdeaId(restoredShort.wireId)

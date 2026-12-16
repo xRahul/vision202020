@@ -5,7 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.platform.notification.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,7 +23,7 @@ class PermissionStateTest {
 
     private fun createBreakChannel(importance: Int) {
         manager.createNotificationChannel(
-            NotificationChannel(NotificationHelper.CHANNEL_ID_BREAK, "Break", importance)
+            NotificationChannel(NotificationChannels.BREAK, "Break", importance)
         )
     }
 

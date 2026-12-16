@@ -12,6 +12,7 @@ import android.service.quicksettings.TileService
 import android.util.Log
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.app.appContainer
+import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
 import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
 import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
@@ -79,7 +80,8 @@ open class VisionTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (strictMode && appContainer().timerStateStore.state.value is TimerStatus.RestBreak) {
+        val tapStatus = appContainer().timerStateStore.state.value
+        if (BreakActionPolicy.tapAction(strictMode, tapStatus) == BreakActionPolicy.TapAction.OPEN_BREAK_SCREEN) {
             // Strict mode: a tap must not skip. The break screen owns the hold-to-skip.
             val openBreak = Runnable { launchActivityInternal(BreakLauncher.intent(this@VisionTileService)) }
             if (isDeviceLockedInternal()) runUnlockedInternal(openBreak) else openBreak.run()
@@ -170,40 +172,6 @@ open class VisionTileService : TileService() {
     companion object {
         private const val TAG = "VisionTileService"
 
-        fun mapStatusToTileState(context: Context, status: TimerStatus): Pair<Int, String> = when (status) {
-            is TimerStatus.Idle -> Pair(
-                Tile.STATE_INACTIVE,
-                context.getString(R.string.tile_tap_to_start)
-            )
-
-            is TimerStatus.Working -> {
-                val formatted = TimeFormatter.format(status.remainingSeconds)
-                if (status.isScreenPaused) {
-                    Pair(Tile.STATE_INACTIVE, context.getString(R.string.tile_paused, formatted))
-                } else {
-                    Pair(Tile.STATE_ACTIVE, context.getString(R.string.tile_left, formatted))
-                }
-            }
-
-            is TimerStatus.RestBreak -> Pair(
-                Tile.STATE_ACTIVE,
-                if (status.isLongBreak) {
-                    context.getString(
-                        R.string.tile_long_rest,
-                        TimeFormatter.format(status.remainingSeconds)
-                    )
-                } else {
-                    context.getString(R.string.tile_rest, status.remainingSeconds)
-                }
-            )
-
-            is TimerStatus.Snoozed -> Pair(
-                Tile.STATE_ACTIVE,
-                context.getString(
-                    R.string.tile_snoozed,
-                    TimeFormatter.format(status.remainingSeconds)
-                )
-            )
-        }
+        fun mapStatusToTileState(context: Context, status: TimerStatus): Pair<Int, String> = TileStatusMapper.map(context, status)
     }
 }

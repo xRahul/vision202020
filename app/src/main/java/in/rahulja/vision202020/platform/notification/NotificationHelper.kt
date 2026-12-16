@@ -11,7 +11,6 @@ import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
 import `in`.rahulja.vision202020.ui.main.MainActivity
 
@@ -25,7 +24,7 @@ class NotificationHelper(private val context: Context) {
     fun createChannels() {
         // Channel for ongoing timer ticker (low importance, no intrusive sound every second)
         val timerChannel = NotificationChannel(
-            CHANNEL_ID_TIMER,
+            NotificationChannels.TIMER,
             context.getString(R.string.channel_timer_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
@@ -37,7 +36,7 @@ class NotificationHelper(private val context: Context) {
         // both so the "Sound" and "Vibration" preferences are the single source of truth.
         // Versioned id so existing installs pick up the silent configuration.
         val breakChannel = NotificationChannel(
-            CHANNEL_ID_BREAK,
+            NotificationChannels.BREAK,
             context.getString(R.string.channel_break_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
@@ -46,7 +45,7 @@ class NotificationHelper(private val context: Context) {
             enableVibration(false)
         }
 
-        notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID_BREAK)
+        notificationManager.deleteNotificationChannel(NotificationChannels.LEGACY_BREAK)
         notificationManager.createNotificationChannel(timerChannel)
         notificationManager.createNotificationChannel(breakChannel)
     }
@@ -63,7 +62,7 @@ class NotificationHelper(private val context: Context) {
         )
 
         val (title, contentText, isOngoing) = contentFactory.timerContent(status)
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID_TIMER)
+        val builder = NotificationCompat.Builder(context, NotificationChannels.TIMER)
             .setSmallIcon(R.drawable.ic_stat_vision)
             .setContentTitle(title)
             .setContentText(contentText)
@@ -80,22 +79,22 @@ class NotificationHelper(private val context: Context) {
     fun buildBreakAlertNotification(status: TimerStatus.RestBreak, preferences: UserPreferences): Notification {
         val fullScreenPendingIntent = BreakLauncher.pendingIntent(context)
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID_BREAK)
+        val builder = NotificationCompat.Builder(context, NotificationChannels.BREAK)
             .setSmallIcon(R.drawable.ic_stat_vision)
             .setContentTitle(
                 context.getString(
-                    if (status.isLongBreak) R.string.break_alert_long_title else R.string.break_alert_title
+                    if (status.kind.isLong) R.string.break_alert_long_title else R.string.break_alert_title
                 )
             )
             .setContentText(
                 context.getString(
-                    if (status.isLongBreak) R.string.notif_content_long_break else R.string.notif_content_break,
+                    if (status.kind.isLong) R.string.notif_content_long_break else R.string.notif_content_break,
                     TimeFormatter.format(status.remainingSeconds)
                 )
             )
             .setSubText(
                 context.getString(
-                    if (status.isLongBreak) R.string.break_alert_long_content else R.string.break_alert_content
+                    if (status.kind.isLong) R.string.break_alert_long_content else R.string.break_alert_content
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -114,12 +113,6 @@ class NotificationHelper(private val context: Context) {
     }
 
     companion object {
-        const val CHANNEL_ID_TIMER = "channel_vision_timer"
-        const val CHANNEL_ID_BREAK = "channel_vision_break_v2"
-        private const val LEGACY_CHANNEL_ID_BREAK = "channel_vision_break"
-        const val NOTIFICATION_ID_TIMER = 101
-        const val NOTIFICATION_ID_BREAK = 102
-
         fun formatTime(totalSeconds: Int): String = TimeFormatter.format(totalSeconds)
     }
 }

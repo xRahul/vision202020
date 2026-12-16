@@ -16,7 +16,7 @@ import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStateStore
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
-import `in`.rahulja.vision202020.platform.notification.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -255,13 +255,12 @@ class VisionTimerServiceToggleTest {
 
     private fun notificationManager() = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private fun breakNotificationPosted() =
-        shadowOf(notificationManager()).getNotification(NotificationHelper.NOTIFICATION_ID_BREAK) != null
+    private fun breakNotificationPosted() = shadowOf(notificationManager()).getNotification(NotificationChannels.BREAK_ID) != null
 
     @Test
     fun strictToggleDuringBreakDoesNotComplete() {
         startStrictBreak()
-        notificationManager().cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+        notificationManager().cancel(NotificationChannels.BREAK_ID)
 
         activeController!!.withIntent(intent(VisionTimerService.ACTION_TOGGLE)).startCommand(0, 2)
 
@@ -272,7 +271,7 @@ class VisionTimerServiceToggleTest {
     @Test
     fun strictCompleteWithoutUiExtraIsIgnored() {
         startStrictBreak()
-        notificationManager().cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+        notificationManager().cancel(NotificationChannels.BREAK_ID)
 
         activeController!!.withIntent(intent(VisionTimerService.ACTION_COMPLETE_BREAK)).startCommand(0, 2)
 

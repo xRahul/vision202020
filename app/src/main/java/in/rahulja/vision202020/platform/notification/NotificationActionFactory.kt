@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import `in`.rahulja.vision202020.R
+import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
@@ -52,11 +53,11 @@ class NotificationActionFactory(private val context: Context) {
             is TimerStatus.RestBreak -> {
                 builder.setProgress(status.totalSeconds, status.remainingSeconds, false)
                 // Strict mode: skipping needs the hold on the break screen, not a one-tap action.
-                if (!strictMode) {
+                if (BreakActionPolicy.showOneTapCompleteAction(strictMode)) {
                     builder.addAction(
                         android.R.drawable.ic_menu_view,
                         context.getString(
-                            if (status.isLongBreak) R.string.action_break_done else R.string.action_looked_away
+                            if (status.kind.isLong) R.string.action_break_done else R.string.action_looked_away
                         ),
                         servicePendingIntent(7, VisionTimerService.ACTION_COMPLETE_BREAK)
                     )
@@ -67,7 +68,7 @@ class NotificationActionFactory(private val context: Context) {
                     servicePendingIntent(6, VisionTimerService.ACTION_SNOOZE)
                 )
                 // Stop would end the break in one tap, so strict mode leaves it to the main app.
-                if (!strictMode) {
+                if (BreakActionPolicy.showOneTapCompleteAction(strictMode)) {
                     builder.addAction(
                         android.R.drawable.ic_menu_close_clear_cancel,
                         context.getString(R.string.action_stop),
@@ -102,11 +103,11 @@ class NotificationActionFactory(private val context: Context) {
 
     fun addBreakAlertActions(builder: NotificationCompat.Builder, status: TimerStatus.RestBreak, preferences: UserPreferences) {
         // Strict mode: only Snooze. Skipping needs the hold on the break screen.
-        if (!preferences.strictMode) {
+        if (BreakActionPolicy.showOneTapCompleteAction(preferences.strictMode)) {
             builder.addAction(
                 android.R.drawable.ic_menu_view,
                 context.getString(
-                    if (status.isLongBreak) R.string.action_break_done else R.string.action_looked_away
+                    if (status.kind.isLong) R.string.action_break_done else R.string.action_looked_away
                 ),
                 servicePendingIntent(7, VisionTimerService.ACTION_COMPLETE_BREAK)
             )

@@ -16,7 +16,7 @@ import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.platform.notification.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -134,7 +134,7 @@ class VisionTimerServiceLifecycleTest {
         assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working })
         assertTrue(
             awaitCondition {
-                shadowOf(notificationManager()).getNotification(NotificationHelper.NOTIFICATION_ID_TIMER) != null
+                shadowOf(notificationManager()).getNotification(NotificationChannels.TIMER_ID) != null
             }
         )
 
@@ -147,8 +147,8 @@ class VisionTimerServiceLifecycleTest {
         service.onDestroy()
 
         assertTrue("timer status must reset to Idle on destroy", VisionTimerService.timerStatus.value is TimerStatus.Idle)
-        assertNull(shadowOf(notificationManager()).getNotification(NotificationHelper.NOTIFICATION_ID_TIMER))
-        assertNull(shadowOf(notificationManager()).getNotification(NotificationHelper.NOTIFICATION_ID_BREAK))
+        assertNull(shadowOf(notificationManager()).getNotification(NotificationChannels.TIMER_ID))
+        assertNull(shadowOf(notificationManager()).getNotification(NotificationChannels.BREAK_ID))
     }
 
     @Test(timeout = 60_000)
@@ -180,7 +180,7 @@ class VisionTimerServiceLifecycleTest {
 
     @Test(timeout = 60_000)
     fun nullIntentStickyRestartPostsForegroundImmediately() {
-        notificationManager().cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
+        notificationManager().cancel(NotificationChannels.TIMER_ID)
         val gate = CompletableDeferred<Unit>()
         val controller = Robolectric.buildService(VisionTimerService::class.java, Intent(context, VisionTimerService::class.java))
         val service = controller.get()
@@ -195,7 +195,7 @@ class VisionTimerServiceLifecycleTest {
             shadowOf(service).lastForegroundNotification
         )
         assertEquals(
-            NotificationHelper.NOTIFICATION_ID_TIMER,
+            NotificationChannels.TIMER_ID,
             shadowOf(service).lastForegroundNotificationId
         )
 

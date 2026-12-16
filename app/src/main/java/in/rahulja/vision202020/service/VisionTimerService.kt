@@ -15,6 +15,7 @@ import `in`.rahulja.vision202020.domain.settings.STRICT_SAFE_PREFERENCES
 import `in`.rahulja.vision202020.domain.timer.TimerStateStore
 import `in`.rahulja.vision202020.domain.timer.TimerStateStoreImpl
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import `in`.rahulja.vision202020.platform.overlay.OverlayManager
 import `in`.rahulja.vision202020.platform.sound.SoundAlertHelper
@@ -116,8 +117,8 @@ class VisionTimerService : Service() {
         if (activeInstance === this) {
             val notificationManager =
                 getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            notificationManager?.cancel(NotificationHelper.NOTIFICATION_ID_TIMER)
-            notificationManager?.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+            notificationManager?.cancel(NotificationChannels.TIMER_ID)
+            notificationManager?.cancel(NotificationChannels.BREAK_ID)
             if (::controller.isInitialized) controller.timerStateMutator.updateStatus(TimerStatus.Idle)
             activeInstance = null
         }

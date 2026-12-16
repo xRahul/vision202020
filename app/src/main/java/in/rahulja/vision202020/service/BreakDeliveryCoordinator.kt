@@ -9,6 +9,7 @@ import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import `in`.rahulja.vision202020.platform.overlay.OverlayManager
 import `in`.rahulja.vision202020.platform.sound.SoundAlertHelper
@@ -48,7 +49,7 @@ class BreakDeliveryCoordinator(
         val status = engine.state.value as? TimerStatus.RestBreak ?: return
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(
-            NotificationHelper.NOTIFICATION_ID_BREAK,
+            NotificationChannels.BREAK_ID,
             notificationHelper.buildBreakAlertNotification(status, currentPrefs())
         )
         breakAlertPosted = true
@@ -56,7 +57,7 @@ class BreakDeliveryCoordinator(
 
     private fun timerNotificationKey(status: TimerStatus): String = when (status) {
         is TimerStatus.Working -> "W:${status.remainingSeconds}:${status.pauseReason}"
-        is TimerStatus.RestBreak -> "R:${if (status.isLongBreak) "L" else "S"}:${status.remainingSeconds}"
+        is TimerStatus.RestBreak -> "R:${if (status.kind.isLong) "L" else "S"}:${status.remainingSeconds}"
         is TimerStatus.Snoozed -> "S:${status.remainingSeconds}"
         is TimerStatus.Idle -> "I"
     }
@@ -73,7 +74,7 @@ class BreakDeliveryCoordinator(
             lastTimerNotificationKey = key
             val notification =
                 notificationHelper.buildTimerNotification(status, currentPrefs().snoozeMinutes, currentPrefs().strictMode)
-            notificationManager.notify(NotificationHelper.NOTIFICATION_ID_TIMER, notification)
+            notificationManager.notify(NotificationChannels.TIMER_ID, notification)
         }
 
         when (status) {
@@ -111,7 +112,7 @@ class BreakDeliveryCoordinator(
                 }
                 if (overlayManager.isShowing) {
                     if (breakAlertPosted) {
-                        notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+                        notificationManager.cancel(NotificationChannels.BREAK_ID)
                         breakAlertPosted = false
                     }
                 } else if (!breakAlertPosted) {
@@ -119,7 +120,7 @@ class BreakDeliveryCoordinator(
                     val alertNotification =
                         notificationHelper.buildBreakAlertNotification(status, currentPrefs())
                     notificationManager.notify(
-                        NotificationHelper.NOTIFICATION_ID_BREAK,
+                        NotificationChannels.BREAK_ID,
                         alertNotification
                     )
                     breakAlertPosted = true
@@ -129,7 +130,7 @@ class BreakDeliveryCoordinator(
             is TimerStatus.Working -> {
                 breakAlertPosted = false
                 overlayManager.dismissOverlay()
-                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+                notificationManager.cancel(NotificationChannels.BREAK_ID)
                 if (status.isScreenPaused) {
                     ticker.stop()
                 } else if (ticker.isActive.not()) {
@@ -140,14 +141,14 @@ class BreakDeliveryCoordinator(
             is TimerStatus.Snoozed -> {
                 breakAlertPosted = false
                 overlayManager.dismissOverlay()
-                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+                notificationManager.cancel(NotificationChannels.BREAK_ID)
                 if (ticker.isActive.not()) ticker.startIfRunning()
             }
 
             is TimerStatus.Idle -> {
                 breakAlertPosted = false
                 overlayManager.dismissOverlay()
-                notificationManager.cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+                notificationManager.cancel(NotificationChannels.BREAK_ID)
                 ticker.stop()
             }
         }

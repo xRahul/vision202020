@@ -1,12 +1,14 @@
 package `in`.rahulja.vision202020.ui
 
 import android.util.Log
+import `in`.rahulja.vision202020.domain.port.TimerCommands
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.settings.PreferencesRepository
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
 import `in`.rahulja.vision202020.domain.timer.TimerStateStoreImpl
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.ui.main.MainViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -14,6 +16,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,11 +40,13 @@ class MainViewModelTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var mockRepository: PreferencesRepository
+    private lateinit var timerCommands: TimerCommands
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         mockRepository = mockk(relaxed = true)
+        timerCommands = mockk(relaxed = true)
         every { mockRepository.preferencesFlow } returns flowOf(
             UserPreferences(
                 workDurationMinutes = 20,
@@ -59,7 +64,7 @@ class MainViewModelTest {
 
     @Test
     fun testInitialPreferencesLoaded() = runTest(testDispatcher) {
-        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl(), timerCommands)
 
         val loadedPrefs = viewModel.userPreferences.first()
         assertEquals(20, loadedPrefs.workDurationMinutes)
@@ -68,7 +73,7 @@ class MainViewModelTest {
 
     @Test
     fun testUpdateEnforcementModeDispatchesToRepo() = runTest(testDispatcher) {
-        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl(), timerCommands)
         viewModel.setEnforcementMode(EnforcementMode.NOTIFICATION_ONLY)
 
         coVerify { mockRepository.updateEnforcementMode(EnforcementMode.NOTIFICATION_ONLY) }
@@ -76,7 +81,7 @@ class MainViewModelTest {
 
     @Test
     fun testUpdateVibrationIntensityDispatchesToRepo() = runTest(testDispatcher) {
-        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl(), timerCommands)
         viewModel.setVibrationIntensity(VibrationIntensity.HIGH)
 
         coVerify { mockRepository.updateVibrationIntensity(VibrationIntensity.HIGH) }
@@ -87,7 +92,7 @@ class MainViewModelTest {
         mockkStatic(Log::class)
         every { Log.w(any(), any(), any()) } returns 0
         every { mockRepository.preferencesFlow } returns flow { throw IOException("corrupt") }
-        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl(), timerCommands)
         val event = backgroundScope.async { viewModel.preferencesErrorEvents.first() }
         val collectJob = backgroundScope.launch { viewModel.userPreferences.collect { } }
         try {
@@ -107,7 +112,7 @@ class MainViewModelTest {
             emit(UserPreferences(workDurationMinutes = 25, strictMode = false))
             throw IllegalStateException("corrupt type")
         }
-        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl(), timerCommands)
         val event = backgroundScope.async { viewModel.preferencesErrorEvents.first() }
         val collectJob = backgroundScope.launch { viewModel.userPreferences.collect { } }
         try {
@@ -125,7 +130,7 @@ class MainViewModelTest {
         mockkStatic(Log::class)
         every { Log.w(any(), any(), any()) } returns 0
         try {
-            val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
+            val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl(), timerCommands)
             val events = mutableListOf<Unit>()
             val collectJob = backgroundScope.launch { viewModel.preferencesErrorEvents.collect { events.add(Unit) } }
             try {
@@ -154,9 +159,43 @@ class MainViewModelTest {
 
     @Test
     fun testUpdateAppThemeDispatchesToRepo() = runTest(testDispatcher) {
-        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl(), timerCommands)
         viewModel.setAppTheme(AppThemeMode.OLED_BLACK)
 
         coVerify { mockRepository.updateAppTheme(AppThemeMode.OLED_BLACK) }
+    }
+
+    @Test
+    fun timerActionsDispatchToCommandPort() = runTest(testDispatcher) {
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl(), timerCommands)
+        viewModel.startTimer()
+        viewModel.pauseTimer()
+        viewModel.resumeTimer()
+        viewModel.resetTimer()
+        viewModel.stopTimer()
+        viewModel.triggerBreak()
+
+        verify { timerCommands.start() }
+        verify { timerCommands.pause() }
+        verify { timerCommands.resume() }
+        verify { timerCommands.reset() }
+        verify { timerCommands.stop() }
+        verify { timerCommands.triggerBreak() }
+    }
+
+    @Test
+    fun uiStateCombinesTimerStatusWithPreferences() = runTest(testDispatcher) {
+        val store = TimerStateStoreImpl()
+        val viewModel = MainViewModel(mockRepository, store, timerCommands)
+        val collectJob = backgroundScope.launch { viewModel.uiState.collect { } }
+        try {
+            val working = TimerStatus.Working(600, 0, 1200)
+            store.updateStatus(working)
+            val state = viewModel.uiState.first { it.status is TimerStatus.Working }
+            assertEquals(working, state.status)
+            assertEquals(20, state.preferences.workDurationMinutes)
+        } finally {
+            collectJob.cancel()
+        }
     }
 }

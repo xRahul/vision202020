@@ -30,7 +30,7 @@ class NotificationContentFactory(private val context: Context) {
                 }
             }
 
-            is TimerStatus.RestBreak -> if (status.isLongBreak) {
+            is TimerStatus.RestBreak -> if (status.kind.isLong) {
                 Triple(
                     context.getString(R.string.notif_title_long_break),
                     context.getString(R.string.notif_content_long_break, TimeFormatter.format(status.remainingSeconds)),

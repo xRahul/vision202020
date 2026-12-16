@@ -1,5 +1,4 @@
 package `in`.rahulja.vision202020.ui
-
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -18,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.ui.breakui.BreakScreenContent
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import org.junit.Assert.assertEquals
@@ -203,7 +203,7 @@ class BreakScreenContentTest {
                 BreakScreenContent(
                     remainingSeconds = 125,
                     totalSeconds = 300,
-                    isLongBreak = true,
+                    kind = BreakKind.LONG,
                     suggestionTitle = "Look far",
                     suggestionText = "Find the farthest point you can see and let your eyes rest there.",
                     showSuggestion = true,
@@ -229,7 +229,7 @@ class BreakScreenContentTest {
                 BreakScreenContent(
                     remainingSeconds = 300,
                     totalSeconds = 300,
-                    isLongBreak = true,
+                    kind = BreakKind.LONG,
                     suggestionTitle = "Look far",
                     suggestionText = "Find the farthest point you can see.",
                     showSuggestion = false,

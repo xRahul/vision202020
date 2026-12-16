@@ -62,6 +62,3 @@ class BreakIdeaDeck(private val random: Random = Random.Default) {
         longBag.addAll(ids)
     }
 }
-
-/** Legacy name kept as an alias so existing call sites and tests keep compiling. */
-typealias BreakIdeaPicker = BreakIdeaDeck

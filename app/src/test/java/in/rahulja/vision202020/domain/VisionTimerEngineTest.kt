@@ -318,7 +318,7 @@ class VisionTimerEngineTest {
         repeat(4) {
             engine.triggerBreak()
             val state = engine.state.value as TimerStatus.RestBreak
-            assertFalse(state.isLongBreak)
+            assertFalse(state.kind.isLong)
             assertEquals(20, state.totalSeconds)
             assertTrue(state.ideaId in BreakIdeaCatalog.shortIdeas.map { it.id })
             engine.completeBreak()
@@ -331,19 +331,19 @@ class VisionTimerEngineTest {
         engine.start()
         repeat(2) {
             engine.triggerBreak()
-            assertFalse((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+            assertFalse((engine.state.value as TimerStatus.RestBreak).kind.isLong)
             engine.completeBreak()
         }
         assertEquals(2, engine.shortBreaksSinceLongBreak)
         engine.triggerBreak()
         val long = engine.state.value as TimerStatus.RestBreak
-        assertTrue(long.isLongBreak)
+        assertTrue(long.kind.isLong)
         assertEquals(300, long.totalSeconds)
         assertTrue(long.ideaId in BreakIdeaCatalog.longIdeas.map { it.id })
         engine.completeBreak()
         assertEquals(0, engine.shortBreaksSinceLongBreak)
         engine.triggerBreak()
-        assertFalse((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+        assertFalse((engine.state.value as TimerStatus.RestBreak).kind.isLong)
     }
 
     @Test
@@ -357,16 +357,16 @@ class VisionTimerEngineTest {
         engine.triggerBreak()
         engine.snooze(durationSeconds = 60)
         val snoozed = engine.state.value as TimerStatus.Snoozed
-        assertTrue(snoozed.isLongBreak)
+        assertTrue(snoozed.kind.isLong)
         assertTrue(snoozed.sessionKey().contains("L"))
         engine.triggerBreak()
-        assertTrue((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+        assertTrue((engine.state.value as TimerStatus.RestBreak).kind.isLong)
         engine.snooze(durationSeconds = 60)
         engine.updatePreferences(longEnabledPrefs().copy(longBreaksEnabled = false))
-        assertFalse((engine.state.value as TimerStatus.Snoozed).isLongBreak)
+        assertFalse((engine.state.value as TimerStatus.Snoozed).kind.isLong)
         assertEquals(0, engine.shortBreaksSinceLongBreak)
         engine.triggerBreak()
-        assertFalse((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+        assertFalse((engine.state.value as TimerStatus.RestBreak).kind.isLong)
     }
 
     @Test
@@ -380,7 +380,7 @@ class VisionTimerEngineTest {
         engine.triggerBreak()
         engine.updatePreferences(longEnabledPrefs().copy(longBreaksEnabled = false))
         val state = engine.state.value as TimerStatus.RestBreak
-        assertTrue(state.isLongBreak)
+        assertTrue(state.kind.isLong)
         assertEquals(300, state.totalSeconds)
         engine.completeBreak()
         assertEquals(0, engine.shortBreaksSinceLongBreak)
@@ -421,7 +421,7 @@ class VisionTimerEngineTest {
         engine.onScreenOn()
         assertEquals(0, engine.shortBreaksSinceLongBreak)
         engine.triggerBreak()
-        assertFalse((engine.state.value as TimerStatus.RestBreak).isLongBreak)
+        assertFalse((engine.state.value as TimerStatus.RestBreak).kind.isLong)
     }
 
     @Test
@@ -452,7 +452,7 @@ class VisionTimerEngineTest {
         )
         engine.triggerBreak()
         val state = engine.state.value as TimerStatus.RestBreak
-        assertFalse(state.isLongBreak)
+        assertFalse(state.kind.isLong)
         assertNotEquals(last, state.ideaId)
         assertTrue(state.ideaId in BreakIdeaCatalog.shortIdeas.map { it.id })
     }

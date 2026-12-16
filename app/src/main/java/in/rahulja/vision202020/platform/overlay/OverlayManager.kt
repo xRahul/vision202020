@@ -142,14 +142,13 @@ class OverlayManager(private val context: Context) {
                 val snoozeMinutes by snoozeMinutesFlow.collectAsStateWithLifecycle()
                 val overlayTotalSeconds by totalSecondsFlow.collectAsStateWithLifecycle()
                 val kind by kindFlow.collectAsStateWithLifecycle()
-                val isLongBreak = kind.isLong
                 val ideaId by ideaIdFlow.collectAsStateWithLifecycle()
                 val showSuggestion by showSuggestionFlow.collectAsStateWithLifecycle()
                 val shortRes = BreakIdeaText.shortResourceId(ideaId)
                 val longTitleRes = BreakIdeaText.longTitleResourceId(ideaId)
                 val longBodyRes = BreakIdeaText.longBodyResourceId(ideaId)
-                val suggestionTitle = if (isLongBreak && longTitleRes != null) stringResource(longTitleRes) else null
-                val suggestionText = if (isLongBreak) {
+                val suggestionTitle = if (kind.isLong && longTitleRes != null) stringResource(longTitleRes) else null
+                val suggestionText = if (kind.isLong) {
                     if (longBodyRes != null) stringResource(longBodyRes) else null
                 } else {
                     if (shortRes != null) stringResource(shortRes) else null
@@ -160,7 +159,7 @@ class OverlayManager(private val context: Context) {
                         totalSeconds = overlayTotalSeconds,
                         strictMode = strictMode,
                         snoozeMinutes = snoozeMinutes,
-                        isLongBreak = isLongBreak,
+                        kind = kind,
                         suggestionTitle = suggestionTitle,
                         suggestionText = suggestionText,
                         showSuggestion = showSuggestion,

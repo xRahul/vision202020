@@ -42,7 +42,7 @@ class CharacterizationEngineTest {
     private fun completeShorts(e: VisionTimerEngine, count: Int) {
         repeat(count) {
             e.triggerBreak()
-            assertFalse(restBreak(e).isLongBreak)
+            assertFalse(restBreak(e).kind.isLong)
             e.completeBreak()
         }
     }
@@ -56,7 +56,7 @@ class CharacterizationEngineTest {
 
         e.triggerBreak()
         val long = restBreak(e)
-        assertTrue(long.isLongBreak)
+        assertTrue(long.kind.isLong)
         assertEquals(300, long.totalSeconds)
         assertNotNull(long.ideaId)
         assertTrue(BreakIdeaCatalog.longIdea(long.ideaId) != null)
@@ -64,7 +64,7 @@ class CharacterizationEngineTest {
         e.completeBreak()
         assertEquals(0, e.shortBreaksSinceLongBreak)
         e.triggerBreak()
-        assertFalse(restBreak(e).isLongBreak)
+        assertFalse(restBreak(e).kind.isLong)
     }
 
     @Test
@@ -75,7 +75,7 @@ class CharacterizationEngineTest {
         assertEquals(0, e.shortBreaksSinceLongBreak)
         e.triggerBreak()
         val br = restBreak(e)
-        assertFalse(br.isLongBreak)
+        assertFalse(br.kind.isLong)
         assertEquals(20, br.totalSeconds)
     }
 
@@ -86,12 +86,12 @@ class CharacterizationEngineTest {
         completeShorts(e, 2)
         e.snooze(300)
         val snoozed = e.state.value as TimerStatus.Snoozed
-        assertTrue(snoozed.isLongBreak)
+        assertTrue(snoozed.kind.isLong)
 
         now += 300_000L
         e.tickSecond()
         val br = restBreak(e)
-        assertTrue(br.isLongBreak)
+        assertTrue(br.kind.isLong)
         assertEquals(300, br.totalSeconds)
     }
 
@@ -102,7 +102,7 @@ class CharacterizationEngineTest {
         e.triggerBreak()
         e.snooze(120)
         val snoozed = e.state.value as TimerStatus.Snoozed
-        assertFalse(snoozed.isLongBreak)
+        assertFalse(snoozed.kind.isLong)
         assertEquals(120, snoozed.totalSeconds)
     }
 
@@ -112,13 +112,13 @@ class CharacterizationEngineTest {
         e.start()
         completeShorts(e, 2)
         e.triggerBreak()
-        assertTrue(restBreak(e).isLongBreak)
+        assertTrue(restBreak(e).kind.isLong)
         e.snooze(300)
-        assertTrue((e.state.value as TimerStatus.Snoozed).isLongBreak)
+        assertTrue((e.state.value as TimerStatus.Snoozed).kind.isLong)
 
         e.updatePreferences(prefs(longEnabled = false))
         val snoozed = e.state.value as TimerStatus.Snoozed
-        assertFalse(snoozed.isLongBreak)
+        assertFalse(snoozed.kind.isLong)
         assertEquals(0, e.shortBreaksSinceLongBreak)
     }
 
@@ -130,7 +130,7 @@ class CharacterizationEngineTest {
         e.updatePreferences(prefs(interval = 2))
         assertEquals(1, e.shortBreaksSinceLongBreak)
         e.triggerBreak()
-        assertTrue(restBreak(e).isLongBreak)
+        assertTrue(restBreak(e).kind.isLong)
     }
 
     @Test

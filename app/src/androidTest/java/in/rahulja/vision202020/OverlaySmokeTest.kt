@@ -13,7 +13,7 @@ import androidx.test.uiautomator.Until
 import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
 import `in`.rahulja.vision202020.data.preferences.dataStore
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
-import `in`.rahulja.vision202020.platform.notification.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import `in`.rahulja.vision202020.service.VisionTimerService
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -35,8 +35,7 @@ class OverlaySmokeTest {
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val title by lazy { context.getString(R.string.break_rest_eyes) }
 
-    private fun timerNotificationPosted() =
-        notificationManager.activeNotifications.any { it.id == NotificationHelper.NOTIFICATION_ID_TIMER }
+    private fun timerNotificationPosted() = notificationManager.activeNotifications.any { it.id == NotificationChannels.TIMER_ID }
 
     @Before
     fun setUp() {
@@ -92,7 +91,7 @@ class OverlaySmokeTest {
         assertTrue(
             "break notification should be posted",
             SmokeSupport.waitFor {
-                notificationManager.activeNotifications.any { it.id == NotificationHelper.NOTIFICATION_ID_BREAK }
+                notificationManager.activeNotifications.any { it.id == NotificationChannels.BREAK_ID }
             }
         )
     }

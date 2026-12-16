@@ -14,7 +14,7 @@ import `in`.rahulja.vision202020.data.session.sessionDataStore
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.platform.notification.NotificationHelper
+import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -47,7 +47,7 @@ class VisionTimerServiceBreakDeliveryTest {
 
     private fun notificationManager() = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private fun breakNotification() = shadowOf(notificationManager()).getNotification(NotificationHelper.NOTIFICATION_ID_BREAK)
+    private fun breakNotification() = shadowOf(notificationManager()).getNotification(NotificationChannels.BREAK_ID)
 
     private fun awaitCondition(condition: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + 5_000
@@ -149,7 +149,7 @@ class VisionTimerServiceBreakDeliveryTest {
     @Test
     fun breakAlertPostedOncePerBreak() {
         startBreak(locked = true)
-        notificationManager().cancel(NotificationHelper.NOTIFICATION_ID_BREAK)
+        notificationManager().cancel(NotificationChannels.BREAK_ID)
 
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
 

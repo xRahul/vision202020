@@ -30,18 +30,14 @@ sealed interface TimerStatus {
         val breakStartedTimestampMs: Long,
         val kind: BreakKind = BreakKind.SHORT,
         val ideaId: BreakIdeaId? = null
-    ) : TimerStatus {
-        val isLongBreak: Boolean get() = kind.isLong
-    }
+    ) : TimerStatus
 
     data class Snoozed(
         val remainingSeconds: Int,
         val totalSeconds: Int,
         val deadlineTimestampMs: Long = 0L,
         val kind: BreakKind = BreakKind.SHORT
-    ) : TimerStatus {
-        val isLongBreak: Boolean get() = kind.isLong
-    }
+    ) : TimerStatus
 }
 
 /**
