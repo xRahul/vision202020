@@ -398,6 +398,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      actions: write
 
     steps:
       - name: Checkout Code
@@ -730,3 +731,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
         run: gh release edit "$TAG_NAME" --draft=false
+
+      - name: Dispatch Store Metadata Validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          # Release events created by GITHUB_TOKEN do not start workflows (anti-recursion);
+          # workflow_dispatch is the allowed exception.
+          for attempt in 1 2 3; do
+            if gh workflow run store-publish.yml --ref main; then
+              exit 0
+            fi
+            echo "ERROR: store validation dispatch attempt $attempt failed; retrying." >&2
+            sleep $((attempt * 5))
+          done
+          echo "ERROR: store validation dispatch failed after 3 attempts." >&2
+          exit 1

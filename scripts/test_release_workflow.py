@@ -173,6 +173,12 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn('gh api --paginate --slurp "repos/$REPO/commits/$SHA/check-runs?per_page=100"', self.prepare)
         self.assertIn(".[].check_runs[]", self.prepare)
 
+    def test_store_validation_dispatched_after_publish(self) -> None:
+        publish = self.build.index("gh release edit")
+        store_dispatch = self.build.index("gh workflow run store-publish.yml --ref main")
+        self.assertLess(publish, store_dispatch)
+        self.assertIn("actions: write", self.build)
+
     def test_build_rechecks_tag_and_release_before_draft(self) -> None:
         recheck = self.build.index("Re-verify Tag and Release State Before Draft")
         attest = self.build.index("actions/attest-build-provenance@")
