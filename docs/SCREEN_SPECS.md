@@ -61,8 +61,8 @@
 
 | State | Visual | Label | Tap Action | Accessibility |
 |-------|--------|-------|------------|---------------|
-| **Active (running)** | • Icon: `ic_stat_vision` (single icon for both states)<br>• Tile state: `STATE_ACTIVE` | "Vision 20-20-20: Running" | `VisionTimerService.toggle()` → service resolves (pause/resume/complete per state) | "Vision 20-20-20 running. Tap to toggle." |
-| **Inactive (idle)** | • Icon: `ic_stat_vision` (same single icon)<br>• Tile state: `STATE_INACTIVE` (paused Working also maps here) | "Vision 20-20-20: Stopped" | `VisionTimerService.toggle()` → start fresh session from Idle | "Vision 20-20-20 stopped. Tap to start." |
+| **Active (running)** | • Icon: `ic_stat_vision` (single icon for both states)<br>• Tile state: `STATE_ACTIVE` | "Vision 20-20-20: Running" | `BreakActionPolicy.tapAction()` / `TimerCommands.toggle()` → service resolves (pause/resume/complete per state; strict break opens break screen) | "Vision 20-20-20 running. Tap to toggle." |
+| **Inactive (idle)** | • Icon: `ic_stat_vision` (same single icon)<br>• Tile state: `STATE_INACTIVE` (paused Working also maps here) | "Vision 20-20-20: Stopped" | `TimerCommands.toggle()` → start fresh session from Idle | "Vision 20-20-20 stopped. Tap to start." |
 
 There is **no long-press action** on the tile (no long-press handling in code; the platform default applies). `onStartListening()` only collects `timerStatus` + the strict-mode pref.
 
@@ -185,8 +185,8 @@ flowchart TD
 ```mermaid
 flowchart TD
     A[Settings Screen] -->|Change any setting| B[Write to DataStore]
-    B -->|Flow emits| C[PreferencesRepositoryImpl]
-    C -->|Observe in| D[VisionTimerService / NotificationHelper / VisionGlanceWidget]
+    B -->|Flow emits| C[DataStorePreferencesRepository]
+    C -->|Observe in| D[TimerSessionController / MainViewModel / BreakViewModel / TimerPresentation]
     D -->|Reconfigure| E[Live behavior change]
     E -.->|Boot| F[Auto-start on boot?]
     F -->|Yes| G[Start service, schedule first work]
@@ -194,7 +194,7 @@ flowchart TD
 ```
 
 **Persistence:**
-- DataStore (Preferences) via `PreferencesRepositoryImpl`: reads are a suspend `Flow<UserPreferences>` (`preferencesFlow`, collected with `first()`/collect — never synchronous reads); writes are suspend DataStore edits, coerced to `PreferenceLimits` at read and write
+- DataStore (Preferences) via `DataStorePreferencesRepository` (the `PreferencesRepository` adapter): reads are a `Flow<UserPreferences>` (`preferencesFlow`, collected with `first()`/collect — never synchronous reads); writes are suspend DataStore edits, coerced to `PreferenceLimits` at read and write
 - Keys are plain snake_case field names — no category prefixes: `work_duration_minutes`, `rest_duration_seconds`, `natural_break_minutes`, `snooze_minutes`, `enforcement_mode`, `strict_mode`, `sound_enabled`, `vibration_enabled`, `vibration_intensity`, `app_theme`, `start_on_boot`, `long_breaks_enabled`, `long_break_interval_cycles`, `long_break_duration_minutes`, `break_suggestions_enabled`
 - No schema version: each key is read with its own default (`?:` fallback) and clamped to its limit range on every read
 
@@ -211,8 +211,8 @@ flowchart LR
 ```
 
 **Sync:**
-- While listening, the tile collects `VisionTimerService.timerStatus` (and the strict-mode pref) and mirrors it to `STATE_ACTIVE`/`STATE_INACTIVE`
-- Tile tap → `VisionTimerService.toggle()` (service resolves after restore; in strict mode during a break the tap opens the break screen instead)
+- While listening, the tile collects `AppContainer.timerStateStore.state` (and the fail-closed strict-mode pref) and maps it through `TileStatusMapper` to `STATE_ACTIVE`/`STATE_INACTIVE`
+- Tile tap → `BreakActionPolicy.tapAction()`: strict break opens the break screen, otherwise `TimerCommands.toggle()` (service resolves after restore)
 - No long-press handling in code (platform default applies)
 
 ---
@@ -221,19 +221,19 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A[Engine state change in VisionTimerService] --> B[Service 5s-throttled widget update]
+    A[Engine state change in TimerSessionController] --> B[BreakDeliveryCoordinator 5s-throttled widget update]
     B --> C[VisionGlanceWidget().updateAll()]
-    C --> D[provideGlance samples timerStatus every 5s + re-reads prefs]
-    D --> E[Render Small + Large]
+    C --> D[provideGlance samples AppContainer.timerStateStore.state every 5s + re-reads prefs]
+    D --> E[Render Small + Large via TimerPresentation]
 ```
 
 **Update triggers:**
-- State/status change in the service → `VisionGlanceWidget().updateAll(context)`, throttled to 5 s (`WIDGET_UPDATE_INTERVAL_MS`); the widget samples `timerStatus` at the same 5 s interval (NOT a 1 s throttle — per-second ticks do not repaint the widget)
+- State/status change in `TimerSessionController`/`BreakDeliveryCoordinator` → `VisionGlanceWidget().updateAll(context)`, throttled to 5 s (`WIDGET_UPDATE_INTERVAL_MS`); the widget samples `AppContainer.timerStateStore.state` at the same 5 s interval (NOT a 1 s throttle — per-second ticks do not repaint the widget)
 - Prefs are re-read on each `provideGlance` (500 ms timeout, strict-safe fallback), so strict/theme changes appear on the next update
 - No boot/locale/timezone "full rebuild" trigger exists in code; `vision_widget_info.xml` sets `updatePeriodMillis=0` (no periodic system refresh). There is no `WidgetUpdater`/broadcast pipeline (`WidgetUpdater` does not exist in src)
 
 **Button actions:**
-- Widget button tap → Glance `WidgetToggleActionCallback.onAction` → `VisionTimerService.toggle(context)` (in strict mode during `RestBreak` the button instead opens the break screen via `actionStartActivity(BreakLauncher.intent)`; in `Snoozed` the toggle resolves to `triggerBreak()`). There is NO `TOGGLE_TIMER` PendingIntent/action anywhere in code
+- Widget button tap → `BreakActionPolicy.tapAction()`: in strict mode during `RestBreak` the button opens the break screen via `actionStartActivity(BreakLauncher.intent)`; otherwise Glance `WidgetToggleActionCallback.onAction` → `TimerCommands.toggle(context)` (in `Snoozed` the toggle resolves to `triggerBreak()`). There is NO `TOGGLE_TIMER` PendingIntent/action anywhere in code
 - Title-row tap (large size only, when the title row is shown) → `MainActivity` via `actionStartActivity`. The widget body itself has NO tap target (body tap is a no-op); there is NO `OPEN_MAIN` PendingIntent/action (zero hits in src) and nothing mirrors a tile long press (the tile has no long-press handling either)
 
 ---

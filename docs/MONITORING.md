@@ -13,9 +13,9 @@ Vision 20-20-20 operates with **zero external telemetry** by design — no INTER
 | Metric | Source | Retention | Access Method |
 |--------|--------|-----------|---------------|
 | Crash logs | `CrashLogWriter.kt` → internal file | Until manually cleared | File Manager / ADB pull |
-| State transitions | `VisionTimerStateHolder` (StateFlow) | In-memory + `SessionStore` | Android Studio debugger / Device File Explorer |
+| State transitions | `TimerStateStore` / `VisionTimerEngine.state` (StateFlow) | In-memory + `DataStoreSessionStore` | Android Studio debugger / Device File Explorer |
 | Preference changes | `DataStore` (Preferences) | Persistent | Device File Explorer |
-| Session audit trail | `SessionStore` (every state change) | Persistent | Device File Explorer |
+| Session audit trail | `DataStoreSessionStore` snapshot (state keys) | Persistent | Device File Explorer |
 
 ### Build-Time Observability (CI Gates)
 
@@ -37,7 +37,7 @@ Vision 20-20-20 operates with **zero external telemetry** by design — no INTER
 | Foreground service running | `VisionTimerService` | Always visible | Swipe to dismiss (stops service) |
 | Break alert | High-priority notification | Full-screen, max priority | Tap to acknowledge |
 | Widget/Tile state | Glance widget + Quick Settings tile | Real-time StateFlow reflection | Auto-updates |
-| Overlay permission | `BreakOverlayService` | User-granted | Settings → Apps → Special access |
+| Overlay permission | `OverlayManager` | User-granted | Settings → Apps → Special access |
 
 ---
 
@@ -76,8 +76,8 @@ Vision 20-20-20 operates with **zero external telemetry** by design — no INTER
 | Tool | What It Shows | How to Access |
 |------|---------------|---------------|
 | Android Studio Debugger | Live StateFlow values, call stacks | Attach to `com.rahulja.vision202020` |
-| Device File Explorer | `SessionStore` protobuf, `DataStore` preferences, crash logs | View → Tool Windows → Device File Explorer |
-| Logcat | `CrashLogWriter` tags, StateFlow emissions | `adb logcat -s CrashLogWriter:V VisionTimerStateHolder:V` |
+| Device File Explorer | `DataStoreSessionStore` preferences, `DataStorePreferencesRepository` preferences, crash logs | View → Tool Windows → Device File Explorer |
+| Logcat | `CrashLogWriter` tags, `TimerSessionController`/`BreakViewModel` tags | `adb logcat -s CrashLogWriter:V TimerSessionController:V BreakViewModel:V` |
 | App Inspection | DataStore key/values, SharedPreferences (legacy) | View → Tool Windows → App Inspection |
 
 ---
@@ -97,9 +97,9 @@ Vision 20-20-20 operates with **zero external telemetry** by design — no INTER
 ### State Corruption Recovery
 
 1. **Symptom**: App shows stale/incorrect timer state
-2. **Diagnosis**: Check `SessionStore` latest entry vs `DataStore` preferences
+2. **Diagnosis**: Check `DataStoreSessionStore` snapshot vs `DataStorePreferencesRepository` preferences
    ```bash
-   adb shell run-as com.rahulja.vision202020 cat files/session_store.pb
+   adb shell run-as in.rahulja.vision202020 cat files/datastore/vision_session.preferences_pb
    ```
 3. **Recovery**: Clear app storage (Settings → Apps → Vision 20-20-20 → Storage → Clear data) — restores clean state from `DataStore` defaults
 

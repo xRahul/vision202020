@@ -7,32 +7,38 @@ Vision 20-20-20 is a **foreground-service-driven interval timer** for the 20-20-
 ### 1.1 Layer Structure
 
 ```
-UI (Compose) → ViewModels → StateHolder (StateFlow) ← Service (foreground)
-                    ↓
-             Preferences (DataStore) ←→ Session (DataStore, per-boot)
-                    ↓
-             Engine (deadline-based, testable) ← Overlay / Notification / Tile / Widget
+UI (Compose) → ViewModels / state holders → TimerCommands port ←── Tile / Widget / Notification / Overlay
+        │                                          │
+        ▼                                          ▼
+   TimerPresentation / BreakActionPolicy     VisionTimerService (thin) → TimerSessionController
+        │                                          │
+        ▼                                          ▼
+   domain (pure Kotlin: engine, policies, ideas, snapshot, ports, settings)
+        │                                          │
+        ├─► data (DataStore adapters: preferences + session codec/store)
+        └─► platform (notification, overlay, sound; Android components)
 ```
 
 | Layer | Location | Responsibility |
 |-------|----------|----------------|
-| **Engine** | `domain/VisionTimerEngine.kt` | Deadline-based state machine; uses `android.os.SystemClock` via injectable `timeProvider` (default `SystemClock.elapsedRealtime()`) — not Android-free |
-| **StateStore** | `domain/TimerStateStore.kt` (+ `TimerStateStoreImpl.kt`), exposed via `VisionTimerService` companion | `StateFlow<TimerStatus>` bridge UI↔Service (single writer: the service) |
-| **Service** | `service/VisionTimerService.kt` | Foreground service, lifecycle, screen receiver, notifications, overlay, widget updates |
-| **Preferences** | `data/PreferencesRepository.kt` | DataStore-backed user settings, clamped to `PreferenceLimits` |
-| **Session** | `data/SessionStore.kt` | Per-boot snapshot persistence, clock-restart detection |
-| **UI** | `ui/main/`, `ui/breakui/`, `ui/settings/` | Compose screens, ViewModel, permission gating |
-| **Overlay** | `overlay/OverlayManager.kt` | SYSTEM_ALERT_WINDOW break blocker (strict mode) |
-| **Tile/Widget** | `tile/VisionTileService.kt`, `widget/VisionGlanceWidget.kt` | Quick Settings tile + Glance widget |
-| **Notifications** | `service/NotificationHelper.kt` | Timer ticker (low) + break alert (high, full-screen) |
+| **Domain** | `domain/` (`timer/`, `policy/`, `ideas/`, `snapshot/`, `settings/`, `port/`) | Pure Kotlin/coroutines: `VisionTimerEngine` (deadline state machine with injectable `timeProvider`), `TimerRules`, typed `BreakKind`/`BreakPlan`/`BreakIdeaId`, policies (`LongBreakPolicy`, `PreferenceReconciler`, `BreakPlanFactory`, `BreakActionPolicy`), `BreakIdeaDeck`, `SessionSnapshot`, strict-safe preferences, narrow ports |
+| **Composition** | `app/AppContainer.kt`, `VisionApplication.kt` | Manual DI: repositories, shared `TimerStateStoreImpl`, clock, `TimerCommands`; process scope |
+| **Data** | `data/preferences/DataStorePreferencesRepository.kt`, `data/session/DataStoreSessionStore.kt`, `SessionSnapshotCodec.kt`, `SessionWriteLane.kt`, `BootCount.kt` | DataStore adapters, clamping, v3 codec/validation, serialized session writes |
+| **Service / Platform** | `service/VisionTimerService.kt` (manifest adapter), `TimerSessionController.kt`, `SessionRestorer.kt`, `SnapshotWriter.kt`, `TickerController.kt`, `BreakDeliveryCoordinator.kt`, `ServiceTimerCommands.kt`; `platform/notification/`, `platform/overlay/`, `platform/sound/` | Foreground lifecycle/intent mapping, session controller concurrency/restore/ticker/persistence/delivery, notifications, overlay host, sound/vibration |
+| **StateStore** | `domain/timer/TimerStateStore.kt` (+ `TimerStateStoreImpl.kt`), app-scoped in `AppContainer` | `StateFlow<TimerStatus>` bridge observers↔service (single writer: `TimerSessionController`) |
+| **UI** | `ui/main/`, `ui/breakui/`, `ui/settings/`, `ui/components/`, `ui/text/` | Compose screens + section composables, `MainViewModel`/`BreakViewModel`, immutable `MainUiState`, permission gating, shared `TimerPresentation`/`TimeFormatter` |
+| **Tile/Widget** | `tile/VisionTileService.kt` (+ `TileStatusMapper.kt`), `widget/VisionGlanceWidget.kt` | Quick Settings tile + Glance widget using shared presentation/action policy |
+| **Notifications** | `platform/notification/NotificationHelper.kt`, `NotificationContentFactory.kt`, `NotificationActionFactory.kt`, `NotificationChannels.kt` | Timer ticker (low) + break alert (high, full-screen); channel/ID constants owned by `NotificationChannels` |
+
+Dependency direction is enforced by `ArchitectureDependencyTest`: `domain` imports only Kotlin/coroutines/JDK and `domain.*`; `ui` never imports `service.*`, `platform.service.*`, `platform.overlay.*` or `NotificationHelper`.
 
 ### 1.2 Key Invariants
 
 - **Deadline-based timing**: Every running state stores an absolute `elapsedRealtime()` deadline. Missed ticks (Doze, jank, process death) cannot stretch a session.
 - **Monotonic clock only**: `SystemClock.elapsedRealtime()` everywhere. Wall-clock changes (NTP, manual, TZ) never move a deadline.
-- **Per-boot session persistence**: `SessionStore` saves snapshots keyed by `BootCount`. On load it discards snapshots on boot-count mismatch (a current boot count of `-1` never restores anything), on a future `screenOffAtMs`, or on implausible future anchors (exact bounds, no grace: running (`pauseReason == NONE`) Working/Snoozed deadline more than one `totalSeconds` ahead of now; `RestBreak` start in the future) (`data/SessionStore.kt`).
+- **Per-boot session persistence**: `DataStoreSessionStore` (the `SessionRepository` adapter) saves snapshots keyed by `BootCount`. On load it discards snapshots on boot-count mismatch (a current boot count of `-1` never restores anything), on a future `screenOffAtMs`, or on implausible future anchors (exact bounds, no grace: running (`pauseReason == NONE`) Working/Snoozed deadline more than one `totalSeconds` ahead of now; `RestBreak` start in the future) (`data/session/DataStoreSessionStore.kt`).
 - **Single source of truth for sound/vibration**: `SoundAlertHelper` drives sound/vibration directly (`ToneGenerator(STREAM_ALARM)` + `Vibrator`, gated by the prefs passed to `playBreakStarted`/`playBreakEnded`); notification channels stay silent (break channel: `setSound(null, null)` + `enableVibration(false)`), and the break notification builder only calls `setSilent(!soundEnabled)`.
-- **Strict mode enforcement**: In strict mode, break skip requires a 2 s hold on the break screen (overlay or `BreakActivity`); in non-strict mode the skip button is a plain tap. Notification actions never skip in strict mode.
+- **Strict mode enforcement**: `BreakActionPolicy` is the single owner across surfaces. In strict mode, break skip requires a 2 s hold on the break screen (overlay or `BreakActivity`); in non-strict mode skip is a plain tap. Notification actions never skip in strict mode, and tile/widget taps open the break screen instead.
 
 ---
 
@@ -57,18 +63,20 @@ sealed interface TimerStatus {
         val remainingSeconds: Int,
         val totalSeconds: Int,
         val breakStartedTimestampMs: Long,
-        val isLongBreak: Boolean = false,
-        val ideaId: String? = null
+        val kind: BreakKind = BreakKind.SHORT,
+        val ideaId: BreakIdeaId? = null
     ) : TimerStatus
     data class Snoozed(
         val remainingSeconds: Int,
         val totalSeconds: Int,
         val deadlineTimestampMs: Long = 0L,
-        val isLongBreak: Boolean = false
+        val kind: BreakKind = BreakKind.SHORT
     ) : TimerStatus
 }
 
 enum class PauseReason { NONE, MANUAL, SCREEN_OFF }
+
+enum class BreakKind { SHORT, LONG } // wire format stays S/L in snapshot v3
 ```
 
 **Transition rules** (enforced in `VisionTimerEngine`):
@@ -111,7 +119,7 @@ data class UserPreferences(
     val enforcementMode: EnforcementMode = BLOCKER_OVERLAY,
     val strictMode: Boolean = false,
     val soundEnabled: Boolean = true,
-    val vibrationEnabled: Boolean = true,
+    val vibrationIntensity: VibrationIntensity = VibrationIntensity.MEDIUM,
     val appTheme: AppThemeMode = OLED_BLACK,
     val startOnBoot: Boolean = false,
     val longBreaksEnabled: Boolean = false,      // off by default
@@ -129,52 +137,53 @@ Clamped at read **and** write via `PreferenceLimits`.
 
 ### 3.1 Timer Engine (`VisionTimerEngine`)
 
-- **Constructor**: `UserPreferences` + `timeProvider: () → Long` + injectable `BreakIdeaPicker` (tests).
-- **Public API**: `start()`, `pause()`, `resume()`, `reset()`, `stop()`, `triggerBreak()`, `completeBreak()`, `snooze()`, `onScreenOff()`, `onScreenOn()`, `updatePreferences()`, `restore(snapshot)`, `tickSecond()`.
-- **Tick contract**: Called once per second by `VisionTimerService` ticker coroutine. Translates deadline → display values. No state change if values unchanged.
+- **Constructor**: `TimerRules` (or `UserPreferences`, mapped via `toTimerRules()`), `timeProvider: () → Long`, injectable `BreakIdeaDeck` (tests/rotation).
+- **Public API**: `start()`, `pause()`, `resume()`, `reset()`, `stop()`, `triggerBreak()`, `completeBreak()`, `snooze()`, `onScreenOff()`, `onScreenOn()`, `updateRules(TimerRules)`, `updatePreferences(UserPreferences)`, `restore(snapshot)`, `tickSecond()`.
+- **Extracted policies**: `LongBreakPolicy` owns long-break due/counter/reset/downgrade rules; `PreferenceReconciler` owns active-break resizing vs snoozed downgrade; `BreakPlanFactory` turns kind + rules + idea ID into `BreakPlan`; `BreakIdeaDeck` owns shuffle-bag selection and last-ID restoration.
+- **Tick contract**: Called once per second by `TickerController` (owned by `TimerSessionController`). Translates deadline → display values. No state change if values unchanged.
 - **Natural break**: If screen off ≥ `naturalBreakMinutes` (default 5), the work accumulator resets and a fresh `Working` cycle starts. Manual pause (`PauseReason.MANUAL`) is **never** auto-cleared.
 - **Long-break scheduling**: disabled by default; when enabled, every `longBreakIntervalCycles` cycle is long (`longBreakDurationMinutes * 60`). Counter resets on long break completion, start/reset/stop, and natural breaks; snooze preserves pending type; disabling converts snoozed long to short while an active long break finishes as long.
 - **Break suggestions**: every break picks a stable `ideaId` from short/long catalogs via a shuffle bag (no immediate repeat), even when suggestions are hidden; UI resolves copy from string resources or uses fallback copy.
 - **Preference changes mid-session**: `updatePreferences()` re-anchors the current state. Work duration reduction can trigger immediate break. Only the matching active break duration (short vs long) can resize or complete the break; display/action preference changes update the visible overlay/notification.
 
-### 3.2 Foreground Service (`VisionTimerService`)
+### 3.2 Foreground Service (`VisionTimerService` + `TimerSessionController`)
 
-- **Lifecycle**: Started via `ContextCompat.startForegroundService()` from tile, widget, notification actions, `BootReceiver`, or UI.
-- **Actions** (intent `action`): `START`, `RESTORE`, `PAUSE`, `RESUME`, `RESET`, `STOP`, `SNOOZE`, `TRIGGER_BREAK`, `COMPLETE_BREAK`, `TOGGLE`.
-- **Ticker**: Coroutine (`serviceScope`) firing `engine.tickSecond()` every 1000 ms via `delay(1000)`. The timer notification is rebuilt only when its key (including `remainingSeconds`) changes (~1 s while running); widget `updateAll` is throttled to 5 s.
-- **Screen receiver**: `ScreenStateReceiver` → `engine.onScreenOff/On()`.
+- **Adapter boundary**: `VisionTimerService` handles only Android lifecycle (`onCreate`, `onStartCommand`, `onConfigurationChanged`, `onDestroy`), intent-action mapping, foreground-service start/stop calls and receiver registration. All session logic lives in `TimerSessionController`.
+- **Lifecycle**: Started via `ContextCompat.startForegroundService()` from `ServiceTimerCommands` (tile, widget, notification actions, `BootReceiver`, UI). Start denial returns `false`.
+- **Actions** (intent `action`): `START`, `RESTORE`, `PAUSE`, `RESUME`, `RESET`, `STOP`, `SNOOZE`, `TRIGGER_BREAK`, `COMPLETE_BREAK`, `TOGGLE` (strict completion checks `BreakActionPolicy`).
+- **Controller collaborators**: `TickerController` (1 s ticks; stopped on screen-off), `SessionRestorer` (bounded restore with pending-command/epoch coordination), `SnapshotWriter` (single-lane saves), `BreakDeliveryCoordinator` (overlay/alert/notification/widget/sound delivery state). Timer notification rebuilds only when its key changes (~1 s while running); widget `updateAll` is throttled to 5 s.
+- **Screen receiver**: `ScreenStateReceiver` → controller → `engine.onScreenOff/On()`; screen-off also dismisses overlay and stops ticker.
 - **Overlay**: `OverlayManager.showBreakOverlay()` on break start (if `enforcementMode == BLOCKER_OVERLAY`, overlay permission granted, **and the keyguard is not locked** — while locked, the full-screen break notification delivers the break instead).
-- **Notifications**: `NotificationHelper.buildTimerNotification()` (ongoing, low importance) + `buildBreakAlertNotification()` (high, full-screen intent to `BreakActivity`).
-- **Widget updates**: `VisionGlanceWidget.updateAll()` throttled to 5 s.
-- **Restoration**: Runs in `onCreate` (`restoreSessionIfNeeded()`), not via the `RESTORE` action (`ACTION_RESTORE -> Unit` on a live service): loads `SessionSnapshot` from `SessionStore`, validates boot count + clock-restart/future-anchor checks, feeds to `engine.restore()`. If no valid snapshot and no pending command, the service `stopSelf()`s — it never starts a fresh `Working` session on restore failure (fresh start only via `ACTION_START`).
+- **Notifications**: `NotificationHelper` composes channel/ID constants from `NotificationChannels`, copy from `NotificationContentFactory`, actions from `NotificationActionFactory` (which consults `BreakActionPolicy`).
+- **Restoration**: `SessionRestorer` loads `SessionSnapshot` via `SessionRepository`, validates boot count + clock-restart/future-anchor checks, applies preferences, saves normalized snapshot and feeds `engine.restore()`. If no valid snapshot and no pending command, the controller stops the service — it never starts a fresh `Working` session on restore failure (fresh start only via `ACTION_START`).
 
 ### 3.3 Overlay Manager (`OverlayManager`)
 
 - **Window type**: Always `TYPE_APPLICATION_OVERLAY`, flags `FLAG_LAYOUT_IN_SCREEN | FLAG_KEEP_SCREEN_ON` (no fallback type).
-- **Content**: ComposeView rendering `BreakScreenContent` with its own `LifecycleOwner` + `SavedStateRegistryOwner`.
-- **Strict mode**: Skip button becomes hold-to-confirm (≥ 2 s, `HOLD_TO_SKIP_MS = 2000L`); in non-strict mode skip is a plain tap. Snooze always available.
+- **Content**: ComposeView rendering `BreakScreenContent` (split into `BreakScreenSections.kt`: header/guidance/countdown/actions/skip confirmation) with its own `LifecycleOwner` + `SavedStateRegistryOwner`.
+- **Strict mode**: `BreakActionPolicy.requiresHoldToSkip()` selects hold-to-confirm (≥ 2 s, `HOLD_TO_SKIP_MS = 2000L`); in non-strict mode skip is a plain tap. Snooze always available.
 - **Configuration changes**: `onConfigurationChanged()` calls `updateViewLayout()`.
 
-### 3.4 Break Activity (`BreakActivity`)
+### 3.4 Break Activity (`BreakActivity` + `BreakViewModel`)
 
 - **Launch**: Full-screen intent from break notification (`BreakLauncher.pendingIntent()`).
 - **Lock screen**: `showWhenLocked=true`, `turnScreenOn=true`, `FLAG_KEEP_SCREEN_ON`.
 - **Back handling**: Always swallowed; skip requires the visible control (strict: 2 s hold; non-strict: plain tap).
-- **Cold-start guard**: 2 s delay; if no `RestBreak` observed, `finish()` (prevents stale alert screen on cold boot).
-- **Skip gate**: `canSkip(preferencesLoaded)` — skip ignored until DataStore emits (defaults are strict: `UserPreferences(strictMode = true)` until loaded, so cold start must not authorize a skip).
+- **State holder**: `BreakViewModel` owns fail-closed preference loading (`strictSafeOnError`), cold-start guard (2 s timeout; finishes if no `RestBreak` observed and after a break leaves), skip gate (`BreakActionPolicy.canSkipFromBreakScreen`), and skip/snooze dispatch through `TimerCommands`.
+- **Activity**: thin Compose host; renders `BreakScreenContent` with resolved suggestion strings and collects `status`/`preferences`/`shouldFinish`.
 
 ### 3.5 Quick Settings Tile (`VisionTileService`)
 
-- **States**: `ACTIVE` (session running), `INACTIVE` (idle).
-- **Tap**: `VisionTimerService.toggle()` → service resolves after restore.
+- **States**: `TileStatusMapper` maps `TimerStatus` → tile state + subtitle text (shared `TimeFormatter`, long-break formatting).
+- **Tap**: `BreakActionPolicy.tapAction()` opens the break screen in strict mode during a break; otherwise `TimerCommands.toggle()` → service resolves after restore.
 - **Long press**: No long-press handling in code (platform default applies).
 
 ### 3.6 Glance Widget (`VisionGlanceWidget`)
 
 - **Sizes**: Small (110×70 dp), Large (180×110 dp).
-- **Content**: Title (large only), status text (`TimerStatusText.title()`), action button.
-- **Button action**: Strict mode + break → opens `BreakActivity`; otherwise `WidgetToggleActionCallback` → `VisionTimerService.toggle()`.
-- **Strict mode read**: Initial prefs are read with a 500 ms timeout (`withTimeoutOrNull(500L) { prefsFlow.first() }`), falling back to `UserPreferences(strictMode = true)` on timeout/failure; the composition flow additionally `catch`-emits strict-default prefs on any read failure, so first composition never assumes non-strict. (The repository itself rethrows IO errors; surfaces catch.)
+- **Content**: Title (large only), status text (`TimerPresentation.title()`), action button (`TimerPresentation.actionLabel()`), both shared with the tile. `NotificationChannels` is the single owner for channel/notification IDs.
+- **Button action**: `BreakActionPolicy.tapAction()` — strict mode + break opens `BreakActivity`; otherwise `WidgetToggleActionCallback` → `TimerCommands.toggle()`.
+- **Strict mode read**: Initial prefs are read with a 500 ms timeout (`withTimeoutOrNull(500L) { prefsFlow.first() }`), falling back to `UserPreferences(strictMode = true)` on timeout/failure; the composition flow additionally uses the shared `strictSafeOnError` fallback on any read failure, so first composition never assumes non-strict.
 
 ---
 
@@ -187,10 +196,10 @@ Clamped at read **and** write via `PreferenceLimits`.
 | Preferences | `vision_preferences` | All `UserPreferences` fields | User |
 | Session | `vision_session` | `active_session_snapshot` (encoded `SessionSnapshot`) | Per-boot |
 
-### 4.2 Boot Count (`BootCount.kt`)
+### 4.2 Boot Count (`data/session/BootCount.kt`)
 
 - `BootCount.kt` (`currentBootCount()`) reads `Settings.Global.BOOT_COUNT`, returning `-1` on failure/unavailable; no counter is stored in `SharedPreferences`. On `BOOT_COMPLETED`, `BootReceiver` clears the saved session on the shared write lane before reading preferences.
-- `SessionStore.load()` compares snapshot `bootCount` with current. Mismatch → discard; a current boot count of `-1` (unavailable) discards always — nothing is restored without boot identity.
+- `DataStoreSessionStore.load()` compares snapshot `bootCount` with current. Mismatch → discard; a current boot count of `-1` (unavailable) discards always — nothing is restored without boot identity.
 - Load also discards on a future `screenOffAtMs` and on implausible future anchors (exact bounds, no grace: a running (`pauseReason == NONE`) Working or Snoozed deadline more than `totalSeconds` ahead of `now`, or a `RestBreak` start in the future; a paused Working deadline is stale/ignored and unchecked).
 
 ### 4.3 Start-on-Boot
@@ -204,11 +213,13 @@ Clamped at read **and** write via `PreferenceLimits`.
 
 ### 5.1 Unit Tests (`test/`)
 
-- **Engine**: `VisionTimerEngineTest.kt` — fake time source, covers all transitions, natural break, preference changes, snooze, restore edge cases.
-- **SessionStore**: `SessionStoreTest.kt` — boot count mismatch, clock restart, far-future deadlines.
-- **Preferences**: `PreferencesRepositoryTest.kt` — clamping, defaults, enum fallback.
-- **Codec**: `SessionSnapshotCodecTest.kt` — round-trip all `TimerStatus` variants.
-- **Overlay**: `OverlayManagerTest.kt` — Robolectric, verifies `canDrawOverlays` gating.
+- **Engine/policies**: `VisionTimerEngineTest.kt`, characterization tests, `LongBreakPolicyTest.kt`, `BreakActionPolicyTest.kt`, `StrictSafePreferencesTest.kt` — fake clock, pure policy matrices.
+- **Session store**: `data/SessionStoreTest.kt` — boot count mismatch, clock restart, far-future deadlines; `SessionSnapshotCodecTest.kt` + characterization codec corpus — v3 bounds/round-trips.
+- **Preferences**: `data/PreferencesRepositoryTest.kt` — clamping, defaults, enum fallback.
+- **State holders**: `ui/MainViewModelTest.kt`, `ui/breakui/BreakViewModelTest.kt` — UI state, fail-closed reads, cold-start guard, skip gating, command dispatch.
+- **Presentation/surfaces**: `ui/text/TimerPresentationTest.kt`, `ui/BreakScreenContentTest.kt`, `ui/MainScreenTest.kt`, `ui/SettingsScreenTest.kt`, tile/widget tests.
+- **Overlay**: `overlay/OverlayManagerTest.kt` — Robolectric, verifies `canDrawOverlays` gating.
+- **Architecture**: `ArchitectureDependencyTest.kt` — domain purity + no UI→service/overlay imports (zero new dependencies).
 
 ### 5.2 Instrumented Tests (`androidTest/`)
 
@@ -310,8 +321,13 @@ Deliberately not required:
 
 | Feature | Location | Notes |
 |---------|----------|-------|
-| New enforcement mode | `EnforcementMode` enum + `OverlayManager` + `NotificationHelper` | Add `FULLSCREEN_ACTIVITY` etc. |
-| Custom break durations | `PreferencesRepository` + `PreferenceLimits` | Already clamped |
+| New break idea | `domain/ideas/BreakIdeaCatalog.kt` + `BreakIdeaId` + strings + `ui/breakui/BreakIdeaText.kt` | Exhaustive UI mapping catches missing copy at compile/test time |
+| New break kind | `domain/timer/BreakPlan.kt` (`BreakKind`), policies, codec wire mapping | Surfaces branch through `TimerPresentation`/`BreakActionPolicy`; snapshot v3 wire stays `S`/`L` |
+| New surface | Narrow port in `domain/port/` + presenter using `TimerPresentation`/`BreakActionPolicy` | Wire into `AppContainer`; engine unchanged |
+| Snapshot v4 | `data/session/SessionSnapshotCodec.kt` + validators | Domain `TimerStatus` model untouched |
+| New setting | `UserPreferences` + `PreferenceLimits` + `PreferencesRepository` + `SettingsActions`/`SettingsSections` | Add to `TimerRules` only if engine consumes it |
+| New enforcement mode | `EnforcementMode` enum + `BreakActionPolicy` + delivery adapters | Add `FULLSCREEN_ACTIVITY` etc. |
+| New platform adapter | Implement domain port + wire in `AppContainer` | UI/domain unchanged |
 | Accessibility service | New module | For stricter enforcement (detect gaze?) |
 | Wear OS tile | New module | Share `VisionTimerEngine` logic |
 | Localization | `res/values-*/strings.xml` | Currently en-US only |
@@ -325,40 +341,43 @@ Deliberately not required:
 ├── app/
 │   ├── build.gradle.kts                    # Build config, version resolution, signing
 │   └── src/main/java/in/rahulja/vision202020/
-│       ├── VisionApplication.kt            # App entry, no DI framework
+│       ├── VisionApplication.kt            # App entry; owns applicationScope + AppContainer
+│       ├── app/AppContainer.kt             # Manual DI: repositories, store, clock, TimerCommands
 │       ├── crash/CrashLogWriter.kt         # Internal crash log (no network)
 │       ├── data/
-│       │   ├── TimerPreferences.kt         # UserPreferences, enums, limits
-│       │   ├── PreferencesRepository.kt    # DataStore impl
-│       │   ├── SessionStore.kt             # Per-boot snapshot persistence
-│       │   ├── BootCount.kt                # Boot counter
-│       │   └── SessionWriteLane.kt         # Single-writer lane for session saves
+│       │   ├── preferences/DataStorePreferencesRepository.kt # DataStore impl + key mapping/clamping
+│       │   └── session/
+│       │       ├── DataStoreSessionStore.kt # SessionRepository impl, clock-restart checks
+│       │       ├── SessionSnapshotCodec.kt  # Snapshot v3 codec + validation
+│       │       ├── SessionWriteLane.kt      # Single-writer lane for session saves
+│       │       └── BootCount.kt             # Boot counter
 │       ├── domain/
-│       │   ├── TimerState.kt               # TimerStatus, PauseReason, sessionKey()
-│       │   ├── BreakIdeaCatalog.kt         # Stable short/long idea IDs + categories
-│       │   ├── BreakIdeaPicker.kt          # Shuffle-bag non-repeat idea picker
-│       │   ├── VisionTimerEngine.kt        # Deadline-based state machine
-│       │   ├── TimerStateStore.kt          # StateFlow bridge (TimerStateStore / TimerStateStoreImpl)
-│       │   └── SessionSnapshot.kt          # Data class + codec
-│       ├── overlay/OverlayManager.kt       # SYSTEM_ALERT_WINDOW break overlay
+│       │   ├── timer/                       # TimerState, BreakPlan, TimeFormatter, TimerStateStore, VisionTimerEngine
+│       │   ├── policy/                      # LongBreakPolicy, PreferenceReconciler, BreakPlanFactory, BreakActionPolicy
+│       │   ├── ideas/                       # BreakIdeaId, BreakIdeaCatalog, BreakIdeaDeck
+│       │   ├── snapshot/SessionSnapshot.kt  # Snapshot model + isResumable
+│       │   ├── settings/                    # UserPreferences, TimerRules, PreferencesRepository port, strict-safe helpers
+│       │   └── port/                        # SessionRepository, TimerCommands
+│       ├── platform/
+│       │   ├── notification/                # NotificationHelper, ContentFactory, ActionFactory, Channels
+│       │   ├── overlay/OverlayManager.kt    # SYSTEM_ALERT_WINDOW break overlay host
+│       │   └── sound/SoundAlertHelper.kt    # ToneGenerator + Vibrator alerts/preview (prefs-gated)
 │       ├── service/
-│       │   ├── VisionTimerService.kt       # Foreground service, ticker, restore
-│       │   ├── NotificationHelper.kt       # Timer + break notifications
-│       │   ├── SoundAlertHelper.kt         # ToneGenerator + Vibrator alerts (prefs-gated)
-│       │   ├── ScreenStateReceiver.kt      # Screen on/off broadcasts
-│       │   ├── BootReceiver.kt             # Boot completed, package replaced
-│       │   └── CancellableRunCatching.kt   # Coroutine helpers
-│       ├── tile/VisionTileService.kt       # Quick Settings tile
-│       ├── widget/
-│       │   ├── VisionGlanceWidget.kt       # Glance widget
-│       │   └── VisionWidgetReceiver.kt     # AppWidgetProvider
+│       │   ├── VisionTimerService.kt        # Thin foreground-service adapter (manifest class)
+│       │   ├── TimerSessionController.kt    # Session/command/lifecycle owner
+│       │   ├── SessionRestorer.kt, SnapshotWriter.kt, TickerController.kt, BreakDeliveryCoordinator.kt
+│       │   ├── ServiceTimerCommands.kt      # TimerCommands intent implementation
+│       │   ├── ScreenStateReceiver.kt, BootReceiver.kt, CancellableRunCatching.kt
+│       ├── tile/                            # VisionTileService, TileStatusMapper
+│       ├── widget/                          # VisionGlanceWidget, VisionWidgetReceiver
 │       ├── ui/
-│       │   ├── main/                       # MainActivity, MainViewModel, MainScreen
-│       │   ├── breakui/                    # BreakActivity, BreakScreenContent, BreakIdeaText
-│       │   ├── settings/SettingsScreen.kt  # All preferences UI
-│       │   ├── text/TimerStatusText.kt     # Shared status formatting
-│       │   ├── theme/                      # Color, Theme, VisionGlanceColorProviders
-│       │   └── components/PermissionGateCard.kt
+│       │   ├── main/                        # MainActivity, MainViewModel, MainUiState, MainScreen + sections
+│       │   ├── breakui/                     # BreakActivity, BreakViewModel, BreakScreenContent/Sections, BreakIdeaText, BreakLauncher
+│       │   ├── settings/                    # SettingsScreen, SettingsSections, SettingsActions
+│       │   ├── components/                  # SettingsCard, OptionChip, ToggleRow, PermissionGateCard
+│       │   ├── text/TimerPresentation.kt    # Shared status/action labels
+│       │   ├── theme/                       # Color, Theme, VisionGlanceColorProviders
+│       └── crash/
 ├── .github/workflows/
 │   ├── ci.yml, instrumented.yml, codeql.yml, scorecard.yml, release.yml
 ├── scripts/update_fdroid_metadata.py       # F-Droid recipe updater

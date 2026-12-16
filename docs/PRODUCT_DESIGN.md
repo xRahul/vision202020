@@ -158,7 +158,7 @@ All settings persist immediately (DataStore), apply to running session via `engi
 - **Icon**: `ic_stat_vision` (monochrome)
 - **Label**: "Vision 20-20-20"
 - **States**: `ACTIVE` (running), `INACTIVE` (idle)
-- **Tap**: `VisionTimerService.toggle()` — smart toggle (start if idle, pause if working, resume if paused)
+- **Tap**: `BreakActionPolicy.tapAction()` in strict breaks (opens break screen), otherwise `TimerCommands.toggle()` — smart toggle (start if idle, pause if working, resume if paused)
 - **Long press**: Open `MainActivity`
 
 ### 5.2 Glance Widget
@@ -169,7 +169,7 @@ All settings persist immediately (DataStore), apply to running session via `engi
 | **Large** (180×110) | Title + status text + action button |
 
 - **Colors**: `VisionGlanceColorProviders` (theme-aware)
-- **Button label**: `TimerStatusText.actionLabel(context, status, strictMode)` — contextual (Start/Pause/Resume/Skip/Snooze)
+- **Button label**: `TimerPresentation.actionLabel(context, status, strictMode)` — contextual (Start/Pause/Resume/Open/Skip/Rest Now)
 - **Strict mode + break**: Tap opens `BreakActivity` (not toggle)
 
 ### 5.3 Notifications
@@ -190,9 +190,9 @@ All settings persist immediately (DataStore), apply to running session via `engi
 ### 5.4 Boot & Background
 
 - `BootReceiver`: `BOOT_COMPLETED` + `MY_PACKAGE_REPLACED`
-- Increments `BootCount` (SharedPreferences)
-- If `startOnBoot` enabled → `VisionTimerService.start()` → `RESTORE` action
-- Session restore validates boot count + clock restart
+- Reads `Settings.Global.BOOT_COUNT` (`data/session/BootCount.kt`); no app-owned counter in `SharedPreferences`
+- Clears the saved session on the write lane; if `startOnBoot` enabled → `VisionTimerService.start()` (`ACTION_START`, fresh session)
+- Session restore validates boot count + clock restart via `DataStoreSessionStore`/`SessionRestorer`
 
 ---
 
@@ -211,11 +211,11 @@ All settings persist immediately (DataStore), apply to running session via `engi
 | Strict mode | — | — | Off | DataStore |
 | Enforcement | — | — | Blocker Overlay | DataStore |
 | Sound | — | — | On | DataStore |
-| Vibration | — | — | On | DataStore |
+| Vibration | OFF / LOW / MEDIUM / HIGH | — | MEDIUM | DataStore |
 | Theme | — | — | OLED Black | DataStore |
 | Start on boot | — | — | Off | DataStore |
 
-**Clamping**: `PreferencesRepository` clamps at **read** (flow map) and **write** (edit). UI inputs also bounded.
+**Clamping**: `DataStorePreferencesRepository` (the `PreferencesRepository` port) clamps at **read** (flow map) and **write** (edit). UI inputs also bounded.
 
 ---
 

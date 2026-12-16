@@ -56,7 +56,7 @@ data class PersistedTimerState(
 
 - **Invariant**: `deadlineMs` is monotonic increasing in `elapsedRealtime()` space. It is set once at state entry and never modified until the next state transition.
 - **No drift**: Remaining time is always `deadlineMs - now`. If ticks are delayed, `now` advances, `remainingMs` shrinks accordingly, and the transition fires at the correct absolute instant.
-- **Process death survival**: On restart, `SessionStore.load()` restores `deadlineMs`. The first tick computes `remainingMs` correctly regardless of how long the process was dead.
+- **Process death survival**: On restart, `DataStoreSessionStore.load()` restores the persisted `TimerStatus` deadlines. The first tick computes `remainingMs` correctly regardless of how long the process was dead.
 
 ### Edge Cases
 
@@ -78,7 +78,7 @@ data class PersistedTimerState(
 | Failure | Impact | Mitigation |
 |---------|--------|------------|
 | `elapsedRealtime()` wraps (≈24.8 days) | `deadlineMs - now` incorrect | Device uptime rarely exceeds wrap; not handled |
-| Persisted snapshot corrupted/implausible | Timer fires at wrong time | Validation on load (`SessionStore.load()`): current bootCount `-1` ⇒ `null` always (nothing restores); boot-count mismatch, future `screenOffAtMs`, or exact future-anchor bounds (no grace; Working deadline bound only when `pauseReason == NONE`) ⇒ discard |
+| Persisted snapshot corrupted/implausible | Timer fires at wrong time | Validation on load (`DataStoreSessionStore.load()`): current bootCount `-1` ⇒ `null` always (nothing restores); boot-count mismatch, future `screenOffAtMs`, or exact future-anchor bounds (no grace; Working deadline bound only when `pauseReason == NONE`) ⇒ discard |
 | Ticker not scheduled | Timer stops | Foreground-service coroutine ticker (`delay(1000)`); the app schedules no AlarmManager alarms |
 
 ---
@@ -196,7 +196,7 @@ enum class PauseReason { SCREEN_OFF, MANUAL }
 | Failure | Impact | Mitigation |
 |---------|--------|------------|
 | Screen broadcast missed (Doze) | Natural break not detected | `elapsedRealtime()` on next wake computes true off duration |
-| `screenOffAtMs` not persisted | Process death loses screen-off time | Persist `screenOffAtMs` and `pauseReason` in `SessionStore` |
+| `screenOffAtMs` not persisted | Process death loses screen-off time | Persist `screenOffAtMs` and `pauseReason` in `DataStoreSessionStore` |
 | Threshold = 0 (user sets 0) | Cannot occur: `naturalBreakMinutes` is coerced to 2–15 at read/write (`PreferenceLimits`), so the minimum threshold is 2 minutes |
 
 ---
@@ -205,9 +205,9 @@ enum class PauseReason { SCREEN_OFF, MANUAL }
 
 ### Algorithm Overview
 
-On app start (including after process death), `SessionStore.load()` validates the persisted session against the current boot. The boot count comes from `Settings.Global.BOOT_COUNT` (`data/BootCount.kt`, `-1` if unavailable). The algorithm discards stale sessions that cannot be trusted due to clock restart or boot mismatch.
+On app start (including after process death), `DataStoreSessionStore.load()` validates the persisted session against the current boot. The boot count comes from `Settings.Global.BOOT_COUNT` (`data/session/BootCount.kt`, `-1` if unavailable). The algorithm discards stale sessions that cannot be trusted due to clock restart or boot mismatch.
 
-Rules (`data/SessionStore.kt:31-59`), in order:
+Rules (`data/session/DataStoreSessionStore.kt`), in order:
 0. **Current bootCount unavailable**: if the current boot count is `-1`, `load()` returns `null` unconditionally — NOTHING ever restores (fail-safe; no heuristic fallback, not even when the saved count is also `-1`).
 1. **Boot count mismatch** (`snapshot.bootCount != currentBootCount`) → discard (different boot; a saved `-1` also mismatches any real current count).
 2. **`screenOffAtMs > now`** (elapsedRealtime) → discard (clock restarted / corrupt).
@@ -219,7 +219,7 @@ Rules (`data/SessionStore.kt:31-59`), in order:
 ```kotlin
 data class BootInfo(
     val bootCount: Int,        // Settings.Global.BOOT_COUNT via BootCount.kt (-1 if unavailable)
-    val bootTimeMs: Long       // unused by SessionStore.load(); kept for context only
+    val bootTimeMs: Long       // unused by DataStoreSessionStore.load(); kept for context only
 )
 
 data class SessionSnapshot(
@@ -230,7 +230,7 @@ data class SessionSnapshot(
 )
 
 fun loadSession(): TimerState? {
-    val snapshot = SessionStore.readSnapshot()
+    val snapshot = DataStoreSessionStore.readSnapshot()
     if (snapshot == null) return null
 
     val currentBoot = getCurrentBootInfo()
@@ -293,7 +293,7 @@ fun saveSession(state: TimerState) {
         savedBootTimeMs = getCurrentBootInfo().bootTimeMs,
         savedAtMs = System.currentTimeMillis()
     )
-    SessionStore.writeSnapshot(snapshot)
+    DataStoreSessionStore.writeSnapshot(snapshot)
 }
 ```
 
@@ -411,12 +411,12 @@ fun updatePreferences(
 
 // Preference change listener (SharedPreferences.OnSharedPreferenceChangeListener)
 fun onPreferenceChanged(key: String) {
-    val currentState = SessionStore.load() ?: return
+    val currentState = DataStoreSessionStore.load() ?: return
     val oldPrefs = loadOldPreferences() // Cached before change
     val newPrefs = loadCurrentPreferences()
 
     val newState = updatePreferences(currentState, oldPrefs, newPrefs)
-    SessionStore.save(newState)
+    DataStoreSessionStore.save(newState)
     // Notify UI; no ticker reschedule exists/needed — tickSecond() recomputes from deadline each tick
 }
 ```
@@ -436,7 +436,7 @@ fun onPreferenceChanged(key: String) {
 | Rest duration reduced to 0 | Impossible via prefs (coerced 15–60 s); a reduction below elapsed rest completes the break immediately |
 | Multiple rapid preference changes | Each applies to current `startedAtMs`; cumulative effect correct |
 | Preference change during natural break (screen off) | New threshold applies on screen on |
-| Snooze duration changed while snoozing | No deadline re-anchor: the running snooze deadline stands; disabling Long Breaks converts a snoozed long break to short (`isLongBreak = false`) |
+| Snooze duration changed while snoozing | No deadline re-anchor: the running snooze deadline stands; disabling Long Breaks converts a snoozed long break to short (`kind = BreakKind.SHORT`) |
 | Long-break settings changed | Counter normalizes to 0 when disabled or `0..interval-1` when enabled; active break resizes only on matching duration change |
 | User changes prefs, then force-closes app | Persisted state has new deadline; restore validates normally |
 
@@ -459,7 +459,7 @@ fun onPreferenceChanged(key: String) {
 
 ### Algorithm Overview
 
-Snooze is a short deferral of the rest break. When the user snoozes, the timer enters `Snoozed` state with a **fixed snooze duration** (from the `snoozeMinutes` pref, default 5 min, range 1–10). The snooze carries its own absolute `deadlineMs`. The snoozed break keeps its pending `isLongBreak` flag (unless Long Breaks is disabled, which converts it to short). On snooze *tick* expiry, the timer transitions to a fresh `RestBreak` using the matching duration (`restDurationSeconds` for short, `longBreakDurationMinutes * 60` for long) and selects a new suggestion ID.
+Snooze is a short deferral of the rest break. When the user snoozes, the timer enters `Snoozed` state with a **fixed snooze duration** (from the `snoozeMinutes` pref, default 5 min, range 1–10). The snooze carries its own absolute `deadlineTimestampMs`. The snoozed break keeps its pending `kind: BreakKind` (unless Long Breaks is disabled, which converts it to `SHORT`). On snooze *tick* expiry, the timer transitions to a fresh `RestBreak` using the matching duration from `BreakPlanFactory` (`restDurationSeconds` for short, `longBreakDurationMinutes * 60` for long) and selects a new typed `BreakIdeaId`.
 
 - Snooze is valid from **any session-active state** (`Working`, `RestBreak`, or `Snoozed` — no state gate beyond session-active); each snooze resets the snooze deadline/total to `snoozeMinutes * 60`.
 - Natural break during snooze (screen off ≥ threshold, then screen on) → counts as rest → fresh `Working` cycle (not `RestBreak`).
@@ -581,22 +581,20 @@ Long breaks are opt-in (`longBreaksEnabled`, default false). The engine keeps `s
 
 ```text
 on triggerBreak():
-  isLong = if state is Snoozed: state.isLongBreak && prefs.longBreaksEnabled
-           else: prefs.longBreaksEnabled && (shortBreakCount + 1 >= interval)
-  seconds = (if isLong: longBreakDurationMinutes * 60 else: restDurationSeconds)
-  ideaId = (if isLong: picker.nextLong() else: picker.nextShort())
-  state = RestBreak(seconds, seconds, now, isLong, ideaId)
+  kind = LongBreakPolicy.pendingKind(currentKind, rules, dueFromWorking = state is Working)
+  ideaId = if kind.isLong: ideaDeck.nextLong() else: ideaDeck.nextShort()
+  plan = BreakPlanFactory.plan(kind, rules, ideaId)
+  state = RestBreak(plan.durationSeconds, plan.durationSeconds, now, plan.kind, plan.ideaId)
 
-on completeBreak(isLong):
-  if isLong or !prefs.longBreaksEnabled: shortBreakCount = 0
-  else: shortBreakCount = min(shortBreakCount + 1, interval - 1)
+on completeBreak(kind):
+  if LongBreakPolicy.resetsCycleOnCompletion(kind, rules): shortBreakCount = 0
+  else: shortBreakCount = LongBreakPolicy.countAfterShortCompletion(rules, shortBreakCount)
 
-on updatePreferences(newPrefs):
-  if !newPrefs.longBreaksEnabled:
-    shortBreakCount = 0
-    if state is Snoozed && state.isLongBreak: state = state.copy(isLongBreak = false)
-  else: shortBreakCount = clamp(shortBreakCount, 0, interval - 1)
-  if state is RestBreak && matching duration changed:
+on updatePreferences(newRules):
+  shortBreakCount = LongBreakPolicy.normalizedCount(newRules, shortBreakCount)
+  if state is Snoozed && !newRules.longBreaksEnabled:
+    state = state.copy(kind = PreferenceReconciler.snoozedKindAfterUpdate(state.kind, newRules))
+  if state is RestBreak && PreferenceReconciler.matchingDurationChanged(state.kind, oldRules, newRules):
     resize anchored to breakStartedTimestampMs, complete if remaining <= 0
   return status or counter changed
 ```
@@ -616,7 +614,7 @@ on updatePreferences(newPrefs):
 | Long breaks disabled mid-session | Active long break finishes; future breaks are short; snoozed long converts to short |
 | Interval reduced below counter | Counter clamps to `interval - 1`; next due break may be long sooner |
 | Natural break during Working/Snoozed, start/reset/stop | Counter resets to 0 |
-| Snooze due long then app killed | Snapshot v3 preserves `Snoozed.isLongBreak` |
+| Snooze due long then app killed | Snapshot v3 preserves `Snoozed.kind` (wire `S`/`L`) |
 | Snapshot v1/v2 or corrupt fields | Discarded; fresh start (no migration) |
 | Process death resets shuffle bag | Last ID persisted separately so immediate repeat is still prevented |
 
@@ -652,9 +650,9 @@ on updatePreferences(newPrefs):
 ## Cross-Algorithm Invariants
 
 1. **Single source of time**: `SystemClock.elapsedRealtime()` used everywhere for timer deadlines/anchors (wall-clock changes cannot move a deadline).
-2. **Persisted state minimal**: Only `deadlineMs`, `startedAtMs`, `workAccumulatorMs`, `pauseReason`, `screenOffAtMs`, `stateType` persisted. All derived values (remaining, elapsed) computed on load.
+2. **Persisted state minimal**: `SessionSnapshot` v3 persists `status` (typed `TimerStatus` fields), `isSessionActive`, `bootCount`, `screenOffAtMs`, `shortBreaksSinceLongBreak`, and last short/long idea IDs; remaining/elapsed values are recomputed from deadlines on load.
 3. **Ticker is stateless**: `onTick(state) → newState` pure function. Enables testing and deterministic replay.
-4. **No background-thread mutation**: All state transitions happen on main thread via ticker callback or broadcast receivers. `SessionStore` writes are **async on the session write lane** (`SessionWriteLane.dispatcher`); preference writes are suspend DataStore edits.
+4. **No background-thread mutation**: All state transitions happen on the main-thread `TimerSessionController` service scope via ticker or receiver forwarding. Snapshot saves are **async on the session write lane** (`SessionWriteLane` via `SnapshotWriter`); preference writes are suspend DataStore edits.
 5. **Foreground service lifecycle**: Ticker is a foreground-service coroutine (`delay(1000)` calling `tickSecond()`); the app schedules no AlarmManager alarms. Service restart re-registers ticker from restored `deadlineMs`.
 
 ---

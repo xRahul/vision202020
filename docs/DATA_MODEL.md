@@ -10,8 +10,10 @@ Represents the current state of the 20-20-20 timer. Four concrete states:
 |-------|--------|-------------|
 | `Idle` | — | Timer not running; no session active |
 | `Working` | `remainingSeconds: Int`, `elapsedSeconds: Int`, `totalSeconds: Int`, `pauseReason: PauseReason`, `deadlineTimestampMs: Long`, `remainingAtPauseMs: Long` | Active work period counting down |
-| `RestBreak` | `remainingSeconds: Int`, `totalSeconds: Int`, `breakStartedTimestampMs: Long`, `isLongBreak: Boolean = false`, `ideaId: String? = null` | Short or long rest break counting down; `ideaId` selects localized suggestion copy |
-| `Snoozed` | `remainingSeconds: Int`, `totalSeconds: Int`, `deadlineTimestampMs: Long`, `isLongBreak: Boolean = false` | Break deferred; `isLongBreak` remembers the pending break type |
+| `RestBreak` | `remainingSeconds: Int`, `totalSeconds: Int`, `breakStartedTimestampMs: Long`, `kind: BreakKind = BreakKind.SHORT`, `ideaId: BreakIdeaId? = null` | Short or long rest break counting down; `kind` is typed (`SHORT`/`LONG`, wire `S`/`L`); `ideaId` is a stable typed ID that selects localized suggestion copy |
+| `Snoozed` | `remainingSeconds: Int`, `totalSeconds: Int`, `deadlineTimestampMs: Long`, `kind: BreakKind = BreakKind.SHORT` | Break deferred; `kind` remembers the pending break type |
+| `BreakKind` | `SHORT`, `LONG` | Typed break kind; `isLong` and `wireChar` (`S`/`L`) derive from it |
+| `BreakPlan` | `kind: BreakKind`, `durationSeconds: Int`, `ideaId: BreakIdeaId?` | Atomic break decision produced by `BreakPlanFactory` |
 
 ### PauseReason (Enum)
 
@@ -60,7 +62,7 @@ data class UserPreferences(
     val enforcementMode: EnforcementMode = EnforcementMode.BLOCKER_OVERLAY,
     val strictMode: Boolean = false,
     val soundEnabled: Boolean = true,
-    val vibrationEnabled: Boolean = true,
+    val vibrationIntensity: VibrationIntensity = VibrationIntensity.MEDIUM,
     val appTheme: AppThemeMode = AppThemeMode.OLED_BLACK,
     val startOnBoot: Boolean = false,
     val longBreaksEnabled: Boolean = false,
@@ -77,9 +79,9 @@ data class UserPreferences(
 | `naturalBreakMinutes` | 5 | 2–15 |
 | `snoozeMinutes` | 5 | 1–10 |
 | `enforcementMode` | BLOCKER_OVERLAY | `BLOCKER_OVERLAY`, `NOTIFICATION_ONLY` |
-| `strictMode` | false | — |
+| `strictMode` | false (runtime fails closed to true until preferences load) | — |
 | `soundEnabled` | true | — |
-| `vibrationEnabled` | true | — |
+| `vibrationIntensity` | MEDIUM | `OFF`, `LOW`, `MEDIUM`, `HIGH` |
 | `appTheme` | OLED_BLACK | `LIGHT`, `DARK`, `OLED_BLACK` |
 | `startOnBoot` | false | — |
 | `longBreaksEnabled` | false | On/Off |
@@ -152,10 +154,10 @@ stateDiagram-v2
 | `Working` | `triggerBreak()` | `RestBreak` | Long due when `longBreaksEnabled && shortBreakCount + 1 >= interval`; new break selects `ideaId` from short/long catalog |
 | `RestBreak` | Tick (1s) | `RestBreak` | Recompute: `remainingSeconds = totalSeconds − ((now − breakStartedTimestampMs) / 1000)` |
 | `RestBreak` | `remainingSeconds == 0` | `Working` | Long resets counter to 0; short increments counter (clamped to `interval - 1`); new work cycle |
-| `RestBreak` | `snooze()` | `Snoozed` | `remainingSeconds = totalSeconds = snoozeMinutes * 60`, `deadlineTimestampMs = now + snoozeMinutes * 60 * 1000`, `isLongBreak = current.isLongBreak` (snooze is allowed from any active state, no state gate beyond session-active) |
+| `RestBreak` | `snooze()` | `Snoozed` | `remainingSeconds = totalSeconds = snoozeMinutes * 60`, `deadlineTimestampMs = now + snoozeMinutes * 60 * 1000`, `kind = current.kind` (snooze is allowed from any active state, no state gate beyond session-active) |
 | `RestBreak` | `completeBreak()` | `Working` | Immediate next work cycle (fresh `Working`; `SCREEN_OFF`-paused if the screen is currently off) |
 | `RestBreak` | `stop()` | `Idle` | Clear snapshot |
-| `Snoozed` | `deadlineTimestampMs reached` | `RestBreak` | Fresh break via `triggerBreak()` keeping `Snoozed.isLongBreak` (or short if long breaks disabled); remaining/total uses the matching duration, not the snooze total |
+| `Snoozed` | `deadlineTimestampMs reached` | `RestBreak` | Fresh break via `triggerBreak()` keeping `Snoozed.kind` (downgraded to `SHORT` if long breaks disabled); duration comes from `BreakPlanFactory` for the matching kind, not the snooze total |
 | `Snoozed` | `stop()` | `Idle` | Clear snapshot |
 
 ### Pseudocode: Core Transition Logic
@@ -164,15 +166,15 @@ stateDiagram-v2
 fun TimerStateMachine.transition(
     current: TimerStatus,
     event: TimerEvent,
-    prefs: UserPreferences
+    rules: TimerRules
 ): TimerStatus = when (current) {
     is Idle -> when (event) {
         is StartSession -> Working(
-            remainingSeconds = prefs.workDurationMinutes * 60,
+            remainingSeconds = rules.workTotalSeconds,
             elapsedSeconds = 0,
-            totalSeconds = prefs.workDurationMinutes * 60,
+            totalSeconds = rules.workTotalSeconds,
             pauseReason = PauseReason.NONE,
-            deadlineTimestampMs = SystemClock.elapsedRealtime() + prefs.workDurationMinutes * 60 * 1000L,
+            deadlineTimestampMs = SystemClock.elapsedRealtime() + rules.workTotalSeconds * 1000L,
             remainingAtPauseMs = 0L
         )
         else -> current
@@ -180,16 +182,23 @@ fun TimerStateMachine.transition(
     is Working -> when (event) {
         is Tick -> {
             val remainingMs = current.deadlineTimestampMs - now // now = SystemClock.elapsedRealtime()
-            if (remainingMs <= 0L) RestBreak( // triggerBreak(): long due when enabled && count + 1 >= interval
-                remainingSeconds = if (isLong) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds,
-                totalSeconds = if (isLong) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds,
-                breakStartedTimestampMs = now,
-                isLongBreak = isLong,
-                ideaId = picker.next(isLong)
-            ) else current.copy(
-                remainingSeconds = ceilSeconds(remainingMs),
-                elapsedSeconds = (current.totalSeconds - ceilSeconds(remainingMs)).coerceAtLeast(0)
-            )
+            if (remainingMs <= 0L) {
+                // triggerBreak(): kind from LongBreakPolicy.isDue + break plan from BreakPlanFactory
+                val kind = if (LongBreakPolicy.isDue(rules, shortBreakCount)) BreakKind.LONG else BreakKind.SHORT
+                val plan = BreakPlanFactory.plan(kind, rules, if (kind.isLong) ideaDeck.nextLong() else ideaDeck.nextShort())
+                RestBreak(
+                    remainingSeconds = plan.durationSeconds,
+                    totalSeconds = plan.durationSeconds,
+                    breakStartedTimestampMs = now,
+                    kind = plan.kind,
+                    ideaId = plan.ideaId
+                )
+            } else {
+                current.copy(
+                    remainingSeconds = ceilSeconds(remainingMs),
+                    elapsedSeconds = (current.totalSeconds - ceilSeconds(remainingMs)).coerceAtLeast(0)
+                )
+            }
         }
         is Pause -> current.copy(
             pauseReason = event.reason,
@@ -206,33 +215,42 @@ fun TimerStateMachine.transition(
         is Tick -> {
             val elapsedSec = ((now - current.breakStartedTimestampMs) / 1000L).toInt()
             val newRemaining = (current.totalSeconds - elapsedSec).coerceAtLeast(0)
-            if (newRemaining <= 0) Working( // completeBreak(): fresh cycle (SCREEN_OFF-paused if screen currently off)
-                remainingSeconds = prefs.workDurationMinutes * 60,
-                elapsedSeconds = 0,
-                totalSeconds = prefs.workDurationMinutes * 60,
-                pauseReason = PauseReason.NONE, // ENGINE: SCREEN_OFF when screenOffAtMs != 0
-                deadlineTimestampMs = now + prefs.workDurationMinutes * 60 * 1000L,
-                remainingAtPauseMs = 0L
-            ) else current.copy(remainingSeconds = newRemaining)
+            if (newRemaining <= 0) {
+                Working( // completeBreak(): fresh cycle (SCREEN_OFF-paused if screen currently off)
+                    remainingSeconds = rules.workTotalSeconds,
+                    elapsedSeconds = 0,
+                    totalSeconds = rules.workTotalSeconds,
+                    pauseReason = PauseReason.NONE, // ENGINE: SCREEN_OFF when screenOffAtMs != 0
+                    deadlineTimestampMs = now + rules.workTotalSeconds * 1000L,
+                    remainingAtPauseMs = 0L
+                )
+            } else {
+                current.copy(remainingSeconds = newRemaining)
+            }
         }
         is Snooze -> Snoozed(
-            remainingSeconds = prefs.snoozeMinutes * 60,
-            totalSeconds = prefs.snoozeMinutes * 60,
-            deadlineTimestampMs = now + prefs.snoozeMinutes * 60 * 1000L,
-            isLongBreak = current.isLongBreak
+            remainingSeconds = rules.snoozeMinutes * 60,
+            totalSeconds = rules.snoozeMinutes * 60,
+            deadlineTimestampMs = now + rules.snoozeMinutes * 60 * 1000L,
+            kind = current.kind
         )
         is CompleteBreak -> Working(/* new cycle; SCREEN_OFF-paused if screen off */)
         is Stop -> Idle
         else -> current
     }
     is Snoozed -> when (event) {
-        is SnoozeExpired -> RestBreak( // triggerBreak(): fresh break of the pending type
-            remainingSeconds = if (current.isLongBreak && prefs.longBreaksEnabled) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds,
-            totalSeconds = if (current.isLongBreak && prefs.longBreaksEnabled) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds,
-            breakStartedTimestampMs = now,
-            isLongBreak = current.isLongBreak && prefs.longBreaksEnabled,
-            ideaId = picker.next(current.isLongBreak && prefs.longBreaksEnabled)
-        )
+        is SnoozeExpired -> {
+            // triggerBreak(): fresh break of the pending kind, downgraded when long breaks are off
+            val kind = LongBreakPolicy.pendingKind(current.kind, rules, dueFromWorking = false)
+            val plan = BreakPlanFactory.plan(kind, rules, if (kind.isLong) ideaDeck.nextLong() else ideaDeck.nextShort())
+            RestBreak(
+                remainingSeconds = plan.durationSeconds,
+                totalSeconds = plan.durationSeconds,
+                breakStartedTimestampMs = now,
+                kind = plan.kind,
+                ideaId = plan.ideaId
+            )
+        }
         is Stop -> Idle
         else -> current
     }
@@ -299,7 +317,7 @@ Stored as typed `Preferences` keys:
 | `enforcement_mode` | `String` | `"BLOCKER_OVERLAY"` |
 | `strict_mode` | `Boolean` | `false` |
 | `sound_enabled` | `Boolean` | `true` |
-| `vibration_enabled` | `Boolean` | `true` |
+| `vibration_intensity` | `String` | `"MEDIUM"` (legacy `vibration_enabled` retained for compatibility) |
 | `app_theme` | `String` | `"OLED_BLACK"` |
 | `start_on_boot` | `Boolean` | `false` |
 | `long_breaks_enabled` | `Boolean` | `false` |

@@ -12,8 +12,8 @@ The 20-20-20 rule (every 20 minutes, look 20 feet away for 20 seconds) is common
 - **Deadline-driven monotonic timing**: Every interval computes an absolute `elapsedRealtime()` deadline at start; foreground service ticker wakes every second; missed ticks detected by comparing `now` to deadline — intervals never stretch.
 - **Foreground service lifecycle**: Service starts on user action, boot, or package replace; holds `WAKE_LOCK` only for ticker callback; notification shows live countdown (low priority) and break alert (high priority, full-screen intent).
 - **Strict enforcement mode**: Break skip requires hold-to-confirm on `SYSTEM_ALERT_WINDOW` overlay (or full-screen `BreakActivity` fallback); notification actions cannot skip.
-- **Per-boot session persistence**: `SessionStore` snapshots `TimerStatus` + `bootCount` + `screenOffAtMs` to DataStore; restore validates snapshot freshness — deadlines > 1 hour in future or `screenOffAtMs > now` discarded.
-- **Quick Settings tile + Glance widget**: Tile toggles start/pause/stop; widget shows live countdown; both read `StateFlow` from `VisionTimerStateHolder` — no IPC latency.
+- **Per-boot session persistence**: `DataStoreSessionStore` (the `SessionRepository` adapter) snapshots `TimerStatus` v3 + `bootCount` + `screenOffAtMs` to DataStore; restore validates snapshot freshness with exact future-anchor bounds and discards on boot-count mismatch or `screenOffAtMs > now`.
+- **Quick Settings tile + Glance widget**: Tile toggles start/pause/stop; widget shows live countdown; both read `StateFlow` from the app-scoped `TimerStateStore` (`AppContainer`) through shared `TimerPresentation`/`BreakActionPolicy` — no IPC latency.
 - **Reproducible, universal APK**: Gradle configured for deterministic builds (`buildConfigField` timestamps disabled, `reproducibleFileOrder`, pinned `gradle/libs.versions.toml`); signed with v1/v2/v3/v4 schemes; F-Droid metadata scripted and pinned to commit hash.
 - **GPL-3.0-or-later compliance**: All dependencies license-compatible; no proprietary blobs; source builds on F-Droid CI.
 

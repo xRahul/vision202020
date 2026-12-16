@@ -13,8 +13,8 @@
 |---|---------|------|-------------|----------------|----------|
 | 1 | Quick Settings Tile | System UI | `VisionTileService` | `BIND_QUICK_SETTINGS_TILE` | MainActivity (when toggle start is denied) |
 | 2 | Glance Widget | AppWidget | `VisionWidgetReceiver` | `BIND_APPWIDGET` | MainActivity (title-row tap, large size only) |
-| 3 | Overlay | SYSTEM_ALERT_WINDOW | `OverlayManager` (owned by `VisionTimerService`) | `SYSTEM_ALERT_WINDOW` | Break notification (full-screen intent) |
-| 4 | Notifications | NotificationManager | `NotificationHelper` | `POST_NOTIFICATIONS` | — |
+| 3 | Overlay | SYSTEM_ALERT_WINDOW | `OverlayManager` (hosted by `VisionTimerService`, coordinated by `TimerSessionController`) | `SYSTEM_ALERT_WINDOW` | Break notification (full-screen intent) |
+| 4 | Notifications | NotificationManager | `NotificationHelper` + `NotificationContentFactory`/`NotificationActionFactory`/`NotificationChannels` | `POST_NOTIFICATIONS` | — |
 | 5 | Boot & Background | BroadcastReceiver + Service | `BootReceiver` → `VisionTimerService` | `RECEIVE_BOOT_COMPLETED` | Manual start |
 | 6 | Battery Optimization | Settings Intent | `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` | — (no permission; settings intent) | User-initiated |
 
@@ -30,10 +30,10 @@
 | **Icon** | Single icon `@drawable/ic_stat_vision` for both states |
 | **Label** | "Vision 20-20-20" (string resource `tile_name`) |
 | **States** | `STATE_ACTIVE` / `STATE_INACTIVE` only (no `STATE_UNAVAILABLE`) |
-| **Tap Action** | Direct call `VisionTimerService.toggle(context)` from `onClick()` (no broadcast action) |
-| **Long Press** | No long-press handling in code (`onStartListening()` only collects `timerStatus` + strict-mode pref) |
-| **Update Frequency** | Push on state change: the tile collects `VisionTimerService.timerStatus` while listening and calls `Tile#updateTile()`; no periodic refresh |
-| **State Source** | `VisionTimerService.timerStatus` StateFlow collected directly by `VisionTileService` |
+| **Tap Action** | `BreakActionPolicy.tapAction()`: strict break opens `BreakActivity`, otherwise `TimerCommands.toggle()` (no broadcast action) |
+| **Long Press** | No long-press handling in code (`onStartListening()` collects `AppContainer.timerStateStore.state` + fail-closed strict-mode pref) |
+| **Update Frequency** | Push on state change: the tile collects the shared state store while listening and calls `Tile#updateTile()`; no periodic refresh |
+| **State Source** | `AppContainer.timerStateStore.state` mapped through `TileStatusMapper` |
 
 **State Transition Diagram**
 
@@ -51,8 +51,8 @@ INACTIVE ──tap──▶ ACTIVE ──tap──▶ INACTIVE
 | **Sizes** | `SMALL` 110×70 dp, `LARGE` 180×110 dp (`vision_widget_info.xml`: min 140×70 dp, target 2×1 cell) |
 | **Small Layout** | Optional title row only when height ≥ large (so absent here) + status text + ONE action button (no circular progress) |
 | **Large Layout** | Optional title row + status text + ONE action button (no session count/streak/secondary Skip) |
-| **State Source** | `VisionTimerService.timerStatus`, sampled at `WIDGET_UPDATE_INTERVAL_MS` (5 s); service calls Glance `updateAll` (throttled) |
-| **Button Logic** | `if (strictMode && status is RestBreak) → actionStartActivity(BreakLauncher.intent) else → actionRunCallback<WidgetToggleActionCallback>()` → `VisionTimerService.toggle()` |
+| **State Source** | `AppContainer.timerStateStore.state`, sampled at `WIDGET_UPDATE_INTERVAL_MS` (5 s); service calls Glance `updateAll` (throttled); labels from `TimerPresentation` |
+| **Button Logic** | `BreakActionPolicy.tapAction(strictMode, status)`: `OPEN_BREAK_SCREEN → actionStartActivity(BreakLauncher.intent)` else `actionRunCallback<WidgetToggleActionCallback>()` → `TimerCommands.toggle()` |
 | **Update Throttling** | State-driven: the foreground service calls Glance `updateAll` on state change (5 s throttle in the service); no periodic refresh |
 | **Deep Link** | Only the title row (large size, when shown) is clickable → `MainActivity`; button uses the callback above; widget body itself is not clickable |
 
@@ -69,7 +69,7 @@ INACTIVE ──tap──▶ ACTIVE ──tap──▶ INACTIVE
 
 | Attribute | Specification |
 |-----------|---------------|
-| **Service** | Plain class `OverlayManager` owned by `VisionTimerService` (not a `Service`) |
+| **Service** | Plain class `OverlayManager` hosted by `VisionTimerService` and driven by `BreakDeliveryCoordinator` (not a `Service`) |
 | **Window Type** | Always `TYPE_APPLICATION_OVERLAY` (no `TYPE_PHONE` fallback) |
 | **Flags** | `FLAG_LAYOUT_IN_SCREEN \| FLAG_KEEP_SCREEN_ON` |
 | **Layout** | `ComposeView` with `OverlayLifecycleOwner` |
@@ -169,7 +169,7 @@ MY_PACKAGE_REPLACED → BootReceiver.onReceive()
 | `SYSTEM_ALERT_WINDOW` | Dangerous (special) | Overlay | Runtime (Settings) | Yes |
 | `POST_NOTIFICATIONS` | Dangerous | Notifications | Runtime (API 33+) | Yes |
 | `RECEIVE_BOOT_COMPLETED` | Normal | Boot Receiver | Manifest | No |
-| `FOREGROUND_SERVICE` | Normal | VisionTimerService | Manifest | No |
+| `FOREGROUND_SERVICE` | Normal | VisionTimerService / TimerSessionController | Manifest | No |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Normal | Timer foreground | Manifest (API 34+) | No |
 | `USE_FULL_SCREEN_INTENT` | Normal | Break alert | Manifest | No |
 | `VIBRATE` | Normal | Break alert vibration (`SoundAlertHelper`) | Manifest | No |
@@ -202,7 +202,7 @@ All broadcast intents, action strings, and data payloads are defined in **[API_C
 | `ACTION_START`, `ACTION_PAUSE`, `ACTION_RESUME`, `ACTION_SNOOZE`, `ACTION_TRIGGER_BREAK`, `ACTION_COMPLETE_BREAK`, `ACTION_RESET`, `ACTION_STOP`, `ACTION_TOGGLE` (service intent actions; `ACTION_RESTORE` is a no-op on a live service) | API_CONTRACTS.md §1 |
 | `TimerStatus` sealed interface (StateFlow) | API_CONTRACTS.md §2 |
 | `VisionTimerService` commands (`ACTION_START`, `ACTION_STOP`, `ACTION_RESTORE`) | API_CONTRACTS.md §1 |
-| Notification action PendingIntents → service actions (`NotificationHelper`) | API_CONTRACTS.md §5 |
+| Notification action PendingIntents → service actions (`NotificationActionFactory`) | API_CONTRACTS.md §5 |
 
 ---
 
@@ -210,7 +210,7 @@ All broadcast intents, action strings, and data payloads are defined in **[API_C
 
 | Surface | Unit Test | Integration Test | Manual Verify |
 |---------|-----------|------------------|---------------|
-| Quick Settings | `VisionTileService` state mapping | Tile tap → `VisionTimerService.toggle()` | Tile reflects service state |
+| Quick Settings | `VisionTileService` state mapping (`TileStatusMapper`) | Tile tap → `BreakActionPolicy` / `TimerCommands.toggle()` | Tile reflects app-scoped state |
 | Glance Widget | GlanceAppWidget update logic | Widget resize, button clicks | Small/Large render, StateFlow sync |
 | Overlay | `OverlayLifecycleOwner` | Permission grant/deny, config change | Draw over apps, dismiss on break end/snooze |
 | Notifications | Channel creation, action intents | Full-screen intent launch | Chronometer countdown, priority |
