@@ -240,7 +240,7 @@ class TimerSessionControllerTest {
             testScheduler.runCurrent()
             verify(exactly = 0) { fixture.host.stopSelf() }
 
-            testScheduler.advanceTimeBy(1_999)
+            testScheduler.advanceTimeBy(TimerSessionController.STOP_CLEAR_TIMEOUT_MS - 1)
             testScheduler.runCurrent()
             verify(exactly = 0) { fixture.host.stopSelf() }
 

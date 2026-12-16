@@ -467,7 +467,7 @@ class TimerSessionController(
         ticker.stop()
     }
 
-    private companion object {
-        const val STOP_CLEAR_TIMEOUT_MS = 2_000L
+    internal companion object {
+        internal const val STOP_CLEAR_TIMEOUT_MS = 2_000L
     }
 }
