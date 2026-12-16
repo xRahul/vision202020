@@ -45,10 +45,11 @@ class SnapshotWriter(
         }
     }
 
-    /** Awaited clear for the stop lane: bounded by [timeoutMs] so stopSelf is never starved. */
-    suspend fun clearWithin(timeoutMs: Long) {
-        withTimeoutOrNull(timeoutMs) {
-            withContext(writeDispatcher) { runCatchingCancellable { sessionStore.clear() } }
-        }
-    }
+    /**
+     * Awaited clear for the stop lane: bounded by [timeoutMs] so stopSelf is never starved.
+     * Returns true only when the store clear completed successfully before the timeout.
+     */
+    suspend fun clearWithin(timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) {
+        withContext(writeDispatcher) { runCatchingCancellable { sessionStore.clear() } }
+    }?.isSuccess == true
 }

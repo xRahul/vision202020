@@ -127,7 +127,13 @@ class AppContainer(context: Context, private val timerStateStoreImpl: TimerState
             soundPlayer = soundPlayer,
             vibrationPlayer = vibrationPlayer,
             serviceScope = serviceScope,
-            logWarning = { message, error -> android.util.Log.w("TimerSessionController", message, error) }
+            logWarning = { message, error ->
+                if (error != null) {
+                    android.util.Log.w("TimerSessionController", message, error)
+                } else {
+                    android.util.Log.w("TimerSessionController", message)
+                }
+            }
         )
         controllerRef = controller
         return controller
