@@ -1,0 +1,5 @@
+- poll required jobs via Actions API for fine-grained PATs
+- report snapshot clear timeout before stopping
+- dispatch store metadata validation after publish
+- harden workflow checks and tag publish guards
+- use RELEASE_TOKEN for ruleset-compliant PR checks
