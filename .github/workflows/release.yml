@@ -290,6 +290,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ steps.versioning.outputs.branch }}
+          TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
           PR_URL: ${{ steps.publish.outputs.pr_url }}
         run: |
           set -euo pipefail
