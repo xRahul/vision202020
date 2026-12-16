@@ -1,4 +1,5 @@
 package `in`.rahulja.vision202020.overlay
+
 import android.content.Context
 import android.os.Build
 import android.view.View
@@ -7,6 +8,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
+import `in`.rahulja.vision202020.domain.port.OverlayPresentation
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.platform.overlay.OverlayManager
@@ -20,7 +22,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.shadows.ShadowSettings
 
 @RunWith(RobolectricTestRunner::class)
@@ -32,7 +33,11 @@ class OverlayManagerTest {
     @Before
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
-        overlayManager = OverlayManager(context)
+        overlayManager = OverlayManager(context) { _, _, _, _, _, _ -> View(context) }
+    }
+
+    private fun show(presentation: OverlayPresentation = OverlayPresentation(), onSkip: () -> Unit = {}, onSnooze: () -> Unit = {}) {
+        overlayManager.showBreakOverlay(presentation, onSkip, onSnooze)
     }
 
     @Test
@@ -50,17 +55,13 @@ class OverlayManagerTest {
 
         assertFalse(overlayManager.isShowing)
 
-        overlayManager.showBreakOverlay(
-            remainingSeconds = 20,
-            onSkip = {},
-            onSnooze = {}
-        )
+        show(OverlayPresentation(remainingSeconds = 20))
         assertTrue(overlayManager.isShowing)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             assertEquals(
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES,
-                overlayManager.currentLayoutParams?.layoutInDisplayCutoutMode
+                overlayManager.windowHost.currentLayoutParams?.layoutInDisplayCutoutMode
             )
         }
 
@@ -76,11 +77,7 @@ class OverlayManagerTest {
     fun testShowOverlayWithoutPermissionDoesNotShow() {
         ShadowSettings.setCanDrawOverlays(false)
 
-        overlayManager.showBreakOverlay(
-            remainingSeconds = 20,
-            onSkip = {},
-            onSnooze = {}
-        )
+        show(OverlayPresentation(remainingSeconds = 20))
         assertFalse("Overlay must not show without permission", overlayManager.isShowing)
     }
 
@@ -89,25 +86,20 @@ class OverlayManagerTest {
         ShadowSettings.setCanDrawOverlays(true)
 
         // When not showing, calling onConfigurationChanged is a safe no-op
-        val config = android.content.res.Configuration()
-        overlayManager.onConfigurationChanged(config)
+        overlayManager.onConfigurationChanged()
 
         // Show overlay
-        overlayManager.showBreakOverlay(
-            remainingSeconds = 20,
-            onSkip = {},
-            onSnooze = {}
-        )
+        show(OverlayPresentation(remainingSeconds = 20))
         assertTrue(overlayManager.isShowing)
 
         // When showing, calling onConfigurationChanged updates view layout smoothly
-        overlayManager.onConfigurationChanged(config)
+        overlayManager.onConfigurationChanged()
         assertTrue(overlayManager.isShowing)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             assertEquals(
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES,
-                overlayManager.currentLayoutParams?.layoutInDisplayCutoutMode
+                overlayManager.windowHost.currentLayoutParams?.layoutInDisplayCutoutMode
             )
         }
 
@@ -118,59 +110,63 @@ class OverlayManagerTest {
     @Test
     fun settingsChangeWhileShowingUpdatesContent() {
         ShadowSettings.setCanDrawOverlays(true)
-        overlayManager.showBreakOverlay(remainingSeconds = 20, onSkip = {}, onSnooze = {})
-        assertFalse(overlayManager.strictModeFlow.value)
+        show(OverlayPresentation(remainingSeconds = 20))
+        val initial = overlayManager.statusAdapter.presentation.value
+        assertFalse(initial.strictMode)
 
-        overlayManager.showBreakOverlay(
-            remainingSeconds = 12,
-            strictMode = true,
-            snoozeMinutes = 9,
-            appTheme = AppThemeMode.LIGHT,
-            onSkip = {},
-            onSnooze = {}
+        show(
+            OverlayPresentation(
+                remainingSeconds = 12,
+                strictMode = true,
+                snoozeMinutes = 9,
+                appTheme = AppThemeMode.LIGHT
+            )
         )
 
-        assertTrue(overlayManager.strictModeFlow.value)
-        assertEquals(9, overlayManager.snoozeMinutesFlow.value)
-        assertEquals(AppThemeMode.LIGHT, overlayManager.appThemeFlow.value)
-        assertEquals(12, overlayManager.remainingSecondsFlow.value)
+        val updated = overlayManager.statusAdapter.presentation.value
+        assertTrue(updated.strictMode)
+        assertEquals(9, updated.snoozeMinutes)
+        assertEquals(AppThemeMode.LIGHT, updated.appTheme)
+        assertEquals(12, updated.remainingSeconds)
     }
 
     @Test
     fun totalSecondsUpdatesWhileShowing() {
         ShadowSettings.setCanDrawOverlays(true)
-        overlayManager.showBreakOverlay(remainingSeconds = 20, totalSeconds = 20, onSkip = {}, onSnooze = {})
-        assertEquals(20, overlayManager.totalSecondsFlow.value)
+        show(OverlayPresentation(remainingSeconds = 20, totalSeconds = 20))
+        assertEquals(20, overlayManager.statusAdapter.presentation.value.totalSeconds)
 
-        overlayManager.showBreakOverlay(remainingSeconds = 20, totalSeconds = 40, onSkip = {}, onSnooze = {})
+        show(OverlayPresentation(remainingSeconds = 20, totalSeconds = 40))
 
-        assertEquals(40, overlayManager.totalSecondsFlow.value)
+        assertEquals(40, overlayManager.statusAdapter.presentation.value.totalSeconds)
         overlayManager.dismissOverlay()
     }
 
     @Test
     fun longBreakIdeaAndSuggestionUpdateWhileShowing() {
         ShadowSettings.setCanDrawOverlays(true)
-        overlayManager.showBreakOverlay(remainingSeconds = 20, onSkip = {}, onSnooze = {})
-        assertEquals(BreakKind.SHORT, overlayManager.kindFlow.value)
-        assertEquals(null, overlayManager.ideaIdFlow.value)
-        assertEquals(true, overlayManager.showSuggestionFlow.value)
+        show(OverlayPresentation(remainingSeconds = 20))
+        val initial = overlayManager.statusAdapter.presentation.value
+        assertEquals(BreakKind.SHORT, initial.kind)
+        assertEquals(null, initial.ideaId)
+        assertEquals(true, initial.showSuggestion)
 
-        overlayManager.showBreakOverlay(
-            remainingSeconds = 125,
-            totalSeconds = 300,
-            kind = BreakKind.LONG,
-            ideaId = BreakIdeaId.LONG_LOOK_FAR,
-            showSuggestion = false,
-            onSkip = {},
-            onSnooze = {}
+        show(
+            OverlayPresentation(
+                remainingSeconds = 125,
+                totalSeconds = 300,
+                kind = BreakKind.LONG,
+                ideaId = BreakIdeaId.LONG_LOOK_FAR,
+                showSuggestion = false
+            )
         )
 
-        assertTrue(overlayManager.kindFlow.value.isLong)
-        assertEquals(BreakIdeaId.LONG_LOOK_FAR, overlayManager.ideaIdFlow.value)
-        assertEquals(false, overlayManager.showSuggestionFlow.value)
-        assertEquals(125, overlayManager.remainingSecondsFlow.value)
-        assertEquals(300, overlayManager.totalSecondsFlow.value)
+        val updated = overlayManager.statusAdapter.presentation.value
+        assertTrue(updated.kind.isLong)
+        assertEquals(BreakIdeaId.LONG_LOOK_FAR, updated.ideaId)
+        assertEquals(false, updated.showSuggestion)
+        assertEquals(125, updated.remainingSeconds)
+        assertEquals(300, updated.totalSeconds)
         overlayManager.dismissOverlay()
     }
 
@@ -180,9 +176,9 @@ class OverlayManagerTest {
         val failing = mockk<WindowManager>(relaxed = true)
         val added = slot<View>()
         every { failing.addView(capture(added), any()) } throws RuntimeException("refused")
-        overlayManager.windowManager = failing
+        overlayManager.windowHost.windowManager = failing
 
-        overlayManager.showBreakOverlay(remainingSeconds = 20, onSkip = {}, onSnooze = {})
+        show(OverlayPresentation(remainingSeconds = 20))
 
         assertFalse(overlayManager.isShowing)
         assertEquals(

@@ -1,7 +1,6 @@
 package `in`.rahulja.vision202020.widget
 
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -39,14 +38,12 @@ import androidx.glance.text.TextStyle
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.app.appContainer
 import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
+import `in`.rahulja.vision202020.domain.port.WidgetUpdater
 import `in`.rahulja.vision202020.domain.settings.STRICT_SAFE_PREFERENCES
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.service.VisionTimerService
-import `in`.rahulja.vision202020.service.runCatchingCancellable
-import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
-import `in`.rahulja.vision202020.ui.main.MainActivity
+import `in`.rahulja.vision202020.domain.util.runCatchingCancellable
 import `in`.rahulja.vision202020.ui.text.TimerPresentation
 import `in`.rahulja.vision202020.ui.theme.VisionGlanceColorProviders
 import kotlinx.coroutines.CancellationException
@@ -76,7 +73,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
 
         // Hoisted out of composition (lint): sample at the service's widget-update interval
         // so in-composition collection cannot recompose on every 1s tick.
-        val sampledStatus = container.timerStateStore.state.sample(VisionTimerService.WIDGET_UPDATE_INTERVAL_MS)
+        val sampledStatus = container.timerStateStore.state.sample(WidgetUpdater.UPDATE_INTERVAL_MS)
         val initialStatus = container.timerStateStore.state.value
         provideContent {
             val status by sampledStatus.collectAsState(initial = initialStatus)
@@ -86,7 +83,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
             val buttonAction = if (
                 BreakActionPolicy.tapAction(strictMode, status) == BreakActionPolicy.TapAction.OPEN_BREAK_SCREEN
             ) {
-                actionStartActivity(BreakLauncher.intent(context))
+                actionStartActivity(container.appNavigation.breakIntent())
             } else {
                 actionRunCallback<WidgetToggleActionCallback>()
             }
@@ -105,7 +102,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
                     if (showTitleRow) {
                         Text(
                             text = context.getString(R.string.widget_title),
-                            modifier = GlanceModifier.clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+                            modifier = GlanceModifier.clickable(actionStartActivity(container.appNavigation.mainIntent())),
                             style = TextStyle(
                                 color = GlanceTheme.colors.onSurfaceVariant,
                                 fontSize = 12.sp,

@@ -14,11 +14,8 @@ import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.app.appContainer
 import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
 import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
-import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.service.runCatchingCancellable
-import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
-import `in`.rahulja.vision202020.ui.main.MainActivity
+import `in`.rahulja.vision202020.domain.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,7 +80,7 @@ open class VisionTileService : TileService() {
         val tapStatus = appContainer().timerStateStore.state.value
         if (BreakActionPolicy.tapAction(strictMode, tapStatus) == BreakActionPolicy.TapAction.OPEN_BREAK_SCREEN) {
             // Strict mode: a tap must not skip. The break screen owns the hold-to-skip.
-            val openBreak = Runnable { launchActivityInternal(BreakLauncher.intent(this@VisionTileService)) }
+            val openBreak = Runnable { launchActivityInternal(appContainer().appNavigation.breakIntent()) }
             if (isDeviceLockedInternal()) runUnlockedInternal(openBreak) else openBreak.run()
             return
         }
@@ -105,7 +102,7 @@ open class VisionTileService : TileService() {
 
     /** Fallback when the foreground-service start is denied: let the user act from the app. */
     private fun openMainActivity() {
-        launchActivityInternal(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        launchActivityInternal(appContainer().appNavigation.mainIntent(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Check if device is locked (keyguard showing). Overridable for testing. */

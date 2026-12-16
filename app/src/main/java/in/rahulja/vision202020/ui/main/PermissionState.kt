@@ -8,7 +8,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
-import `in`.rahulja.vision202020.platform.notification.NotificationChannels
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
 
 data class PermissionState(
     val overlay: Boolean,

@@ -1,6 +1,6 @@
-package `in`.rahulja.vision202020.platform.notification
+package `in`.rahulja.vision202020.domain.port
 
-/** Notification channel and instance IDs, owned by the notification layer. */
+/** Notification channel and instance IDs, shared by platform notification code and permission UI. */
 object NotificationChannels {
     const val TIMER = "channel_vision_timer"
     const val BREAK = "channel_vision_break_v2"

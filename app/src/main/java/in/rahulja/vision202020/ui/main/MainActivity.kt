@@ -17,7 +17,6 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.rahulja.vision202020.app.appContainer
-import `in`.rahulja.vision202020.platform.sound.SoundAlertHelper
 import `in`.rahulja.vision202020.ui.settings.SettingsActions
 import `in`.rahulja.vision202020.ui.settings.SettingsScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
@@ -80,7 +79,7 @@ class MainActivity : ComponentActivity() {
                             onStrictModeChanged = { viewModel.setStrictMode(it) },
                             onSoundChanged = { viewModel.setSoundEnabled(it) },
                             onVibrationIntensityChanged = { viewModel.setVibrationIntensity(it) },
-                            onVibrationPreview = { SoundAlertHelper.previewVibration(this, it) },
+                            onVibrationPreview = { appContainer().previewVibration(it) },
                             onStartOnBootChanged = { viewModel.setStartOnBoot(it) },
                             onLongBreaksEnabledChanged = { viewModel.setLongBreaksEnabled(it) },
                             onLongBreakIntervalChanged = { viewModel.setLongBreakIntervalCycles(it) },

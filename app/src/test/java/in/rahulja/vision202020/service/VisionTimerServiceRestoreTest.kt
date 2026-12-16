@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import `in`.rahulja.vision202020.VisionApplication
 import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
 import `in`.rahulja.vision202020.data.session.sessionDataStore
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
@@ -25,13 +26,14 @@ import org.robolectric.Shadows.shadowOf
 class VisionTimerServiceRestoreTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private val app: VisionApplication get() = context as VisionApplication
     private val store = DataStoreSessionStore(context.sessionDataStore)
 
     @Before
     fun setUp() {
         Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 1)
         runBlocking { store.clear() }
-        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
+        app.container.timerStateMutator.updateStatus(TimerStatus.Idle)
     }
 
     private fun restoreIntent() = Intent(context, VisionTimerService::class.java)
@@ -76,7 +78,7 @@ class VisionTimerServiceRestoreTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse("RESTORE must not stop the service before restore finishes", shadowOf(service).isStoppedBySelf)
         gate.complete(Unit)
-        val restored = awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working }
+        val restored = awaitCondition { app.container.timerStateStore.state.value is TimerStatus.Working }
 
         assertTrue("session should be restored", restored)
         assertFalse(shadowOf(service).isStoppedBySelf)
@@ -138,12 +140,12 @@ class VisionTimerServiceRestoreTest {
 
         val survived = awaitCondition {
             service.restoreJob?.isActive == false &&
-                (VisionTimerService.timerStatus.value as? TimerStatus.Working)?.let {
+                (app.container.timerStateStore.state.value as? TimerStatus.Working)?.let {
                     it.elapsedSeconds < 60 && it.remainingSeconds > 1000
                 } == true
         }
 
-        assertTrue("explicit START must survive restore: ${VisionTimerService.timerStatus.value}", survived)
+        assertTrue("explicit START must survive restore: ${app.container.timerStateStore.state.value}", survived)
         assertFalse(shadowOf(service).isStoppedBySelf)
     }
 
@@ -166,11 +168,11 @@ class VisionTimerServiceRestoreTest {
 
         val stayedStopped = awaitCondition {
             service.restoreJob?.isActive == false &&
-                VisionTimerService.timerStatus.value is TimerStatus.Idle &&
+                app.container.timerStateStore.state.value is TimerStatus.Idle &&
                 runBlocking { store.load(currentBootCount = 1, nowElapsedMs = 0L) } == null
         }
 
-        assertTrue("explicit STOP must stay stopped: ${VisionTimerService.timerStatus.value}", stayedStopped)
+        assertTrue("explicit STOP must stay stopped: ${app.container.timerStateStore.state.value}", stayedStopped)
     }
 
     @Test
@@ -185,7 +187,7 @@ class VisionTimerServiceRestoreTest {
         gate.complete(Unit)
 
         val paused = awaitCondition {
-            (VisionTimerService.timerStatus.value as? TimerStatus.Working)?.pauseReason == PauseReason.MANUAL
+            (app.container.timerStateStore.state.value as? TimerStatus.Working)?.pauseReason == PauseReason.MANUAL
         }
 
         assertTrue("PAUSE must apply to the restored session", paused)
@@ -221,14 +223,14 @@ class VisionTimerServiceRestoreTest {
         }
         val controller = Robolectric.buildService(VisionTimerService::class.java, restoreIntent())
         val service = controller.create().startCommand(0, 1).get()
-        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.RestBreak })
+        assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.RestBreak })
 
         controller.withIntent(command(VisionTimerService.ACTION_COMPLETE_BREAK)).startCommand(0, 2)
         val running = awaitCondition {
-            (VisionTimerService.timerStatus.value as? TimerStatus.Working)?.pauseReason == PauseReason.NONE
+            (app.container.timerStateStore.state.value as? TimerStatus.Working)?.pauseReason == PauseReason.NONE
         }
 
-        assertTrue("break end must not pause for a screen that is on: ${VisionTimerService.timerStatus.value}", running)
+        assertTrue("break end must not pause for a screen that is on: ${app.container.timerStateStore.state.value}", running)
         assertFalse(shadowOf(service).isStoppedBySelf)
     }
 
@@ -237,7 +239,7 @@ class VisionTimerServiceRestoreTest {
         val controller = Robolectric.buildService(VisionTimerService::class.java, restoreIntent())
         val service = controller.create().startCommand(0, 1).get()
 
-        val idle = awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Idle }
+        val idle = awaitCondition { app.container.timerStateStore.state.value is TimerStatus.Idle }
         val stopped = awaitCondition { shadowOf(service).isStoppedBySelf }
 
         assertTrue("service should transition to Idle", idle)

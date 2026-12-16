@@ -1,20 +1,18 @@
 package `in`.rahulja.vision202020.platform.notification
 
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import androidx.core.app.NotificationCompat
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
+import `in`.rahulja.vision202020.domain.port.TimerServiceActions
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.service.VisionTimerService
 
 /**
  * Notification actions and their pending intents. Strict mode hides the
  * one-tap complete/stop actions: skipping needs the break screen hold.
  */
-class NotificationActionFactory(private val context: Context) {
+class NotificationActionFactory(private val context: Context, private val targets: NotificationTargets) {
 
     fun addTimerActions(builder: NotificationCompat.Builder, status: TimerStatus, strictMode: Boolean, snoozeMinutes: Int) {
         when (status) {
@@ -24,29 +22,29 @@ class NotificationActionFactory(private val context: Context) {
                     builder.addAction(
                         android.R.drawable.ic_media_play,
                         context.getString(R.string.action_resume),
-                        servicePendingIntent(1, VisionTimerService.ACTION_RESUME)
+                        targets.servicePendingIntent(1, TimerServiceActions.RESUME)
                     )
                 } else {
                     builder.addAction(
                         android.R.drawable.ic_media_pause,
                         context.getString(R.string.action_pause),
-                        servicePendingIntent(2, VisionTimerService.ACTION_PAUSE)
+                        targets.servicePendingIntent(2, TimerServiceActions.PAUSE)
                     )
                 }
                 builder.addAction(
                     android.R.drawable.ic_media_next,
                     context.getString(R.string.action_take_break),
-                    servicePendingIntent(3, VisionTimerService.ACTION_TRIGGER_BREAK)
+                    targets.servicePendingIntent(3, TimerServiceActions.TRIGGER_BREAK)
                 )
                 builder.addAction(
                     android.R.drawable.ic_menu_revert,
                     context.getString(R.string.action_reset),
-                    servicePendingIntent(8, VisionTimerService.ACTION_RESET)
+                    targets.servicePendingIntent(8, TimerServiceActions.RESET)
                 )
                 builder.addAction(
                     android.R.drawable.ic_menu_close_clear_cancel,
                     context.getString(R.string.action_stop),
-                    servicePendingIntent(4, VisionTimerService.ACTION_STOP)
+                    targets.servicePendingIntent(4, TimerServiceActions.STOP)
                 )
             }
 
@@ -59,20 +57,20 @@ class NotificationActionFactory(private val context: Context) {
                         context.getString(
                             if (status.kind.isLong) R.string.action_break_done else R.string.action_looked_away
                         ),
-                        servicePendingIntent(7, VisionTimerService.ACTION_COMPLETE_BREAK)
+                        targets.servicePendingIntent(7, TimerServiceActions.COMPLETE_BREAK)
                     )
                 }
                 builder.addAction(
                     android.R.drawable.ic_lock_idle_alarm,
                     context.getString(R.string.action_snooze, snoozeMinutes),
-                    servicePendingIntent(6, VisionTimerService.ACTION_SNOOZE)
+                    targets.servicePendingIntent(6, TimerServiceActions.SNOOZE)
                 )
                 // Stop would end the break in one tap, so strict mode leaves it to the main app.
                 if (BreakActionPolicy.showOneTapCompleteAction(strictMode)) {
                     builder.addAction(
                         android.R.drawable.ic_menu_close_clear_cancel,
                         context.getString(R.string.action_stop),
-                        servicePendingIntent(4, VisionTimerService.ACTION_STOP)
+                        targets.servicePendingIntent(4, TimerServiceActions.STOP)
                     )
                 }
             }
@@ -82,12 +80,12 @@ class NotificationActionFactory(private val context: Context) {
                 builder.addAction(
                     android.R.drawable.ic_media_next,
                     context.getString(R.string.action_take_break),
-                    servicePendingIntent(3, VisionTimerService.ACTION_TRIGGER_BREAK)
+                    targets.servicePendingIntent(3, TimerServiceActions.TRIGGER_BREAK)
                 )
                 builder.addAction(
                     android.R.drawable.ic_menu_close_clear_cancel,
                     context.getString(R.string.action_stop),
-                    servicePendingIntent(4, VisionTimerService.ACTION_STOP)
+                    targets.servicePendingIntent(4, TimerServiceActions.STOP)
                 )
             }
 
@@ -95,7 +93,7 @@ class NotificationActionFactory(private val context: Context) {
                 builder.addAction(
                     android.R.drawable.ic_media_play,
                     context.getString(R.string.action_start),
-                    servicePendingIntent(0, VisionTimerService.ACTION_START)
+                    targets.servicePendingIntent(0, TimerServiceActions.START)
                 )
             }
         }
@@ -109,25 +107,13 @@ class NotificationActionFactory(private val context: Context) {
                 context.getString(
                     if (status.kind.isLong) R.string.action_break_done else R.string.action_looked_away
                 ),
-                servicePendingIntent(7, VisionTimerService.ACTION_COMPLETE_BREAK)
+                targets.servicePendingIntent(7, TimerServiceActions.COMPLETE_BREAK)
             )
         }
         builder.addAction(
             android.R.drawable.ic_lock_idle_alarm,
             context.getString(R.string.action_snooze, preferences.snoozeMinutes),
-            servicePendingIntent(6, VisionTimerService.ACTION_SNOOZE)
-        )
-    }
-
-    private fun servicePendingIntent(requestCode: Int, action: String): PendingIntent {
-        val intent = Intent(context, VisionTimerService::class.java).apply { this.action = action }
-        // Every service action may promote the service to the foreground, which
-        // getService() cannot do from the background.
-        return PendingIntent.getForegroundService(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            targets.servicePendingIntent(6, TimerServiceActions.SNOOZE)
         )
     }
 }

@@ -3,45 +3,37 @@ package `in`.rahulja.vision202020.tile
 import android.content.Context
 import android.service.quicksettings.Tile
 import `in`.rahulja.vision202020.R
-import `in`.rahulja.vision202020.domain.timer.TimeFormatter
+import `in`.rahulja.vision202020.domain.timer.StatusPresentation
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.toStatusPresentation
 
-/** Maps timer status to QS tile state + subtitle text; single owner for tile presentation. */
+/** Maps shared status presentation to QS tile state + subtitle text; single owner for tile presentation. */
 object TileStatusMapper {
 
-    fun map(context: Context, status: TimerStatus): Pair<Int, String> = when (status) {
-        is TimerStatus.Idle -> Pair(
+    fun map(context: Context, status: TimerStatus): Pair<Int, String> = when (val presentation = status.toStatusPresentation()) {
+        StatusPresentation.Idle -> Pair(
             Tile.STATE_INACTIVE,
             context.getString(R.string.tile_tap_to_start)
         )
 
-        is TimerStatus.Working -> {
-            val formatted = TimeFormatter.format(status.remainingSeconds)
-            if (status.isScreenPaused) {
-                Pair(Tile.STATE_INACTIVE, context.getString(R.string.tile_paused, formatted))
-            } else {
-                Pair(Tile.STATE_ACTIVE, context.getString(R.string.tile_left, formatted))
-            }
+        is StatusPresentation.Working -> if (presentation.isScreenPaused) {
+            Pair(Tile.STATE_INACTIVE, context.getString(R.string.tile_paused, presentation.formattedTime))
+        } else {
+            Pair(Tile.STATE_ACTIVE, context.getString(R.string.tile_left, presentation.formattedTime))
         }
 
-        is TimerStatus.RestBreak -> Pair(
+        is StatusPresentation.RestBreak -> Pair(
             Tile.STATE_ACTIVE,
-            if (status.kind.isLong) {
-                context.getString(
-                    R.string.tile_long_rest,
-                    TimeFormatter.format(status.remainingSeconds)
-                )
+            if (presentation.kind.isLong) {
+                context.getString(R.string.tile_long_rest, presentation.formattedTime)
             } else {
-                context.getString(R.string.tile_rest, status.remainingSeconds)
+                context.getString(R.string.tile_rest, presentation.remainingSeconds)
             }
         )
 
-        is TimerStatus.Snoozed -> Pair(
+        is StatusPresentation.Snoozed -> Pair(
             Tile.STATE_ACTIVE,
-            context.getString(
-                R.string.tile_snoozed,
-                TimeFormatter.format(status.remainingSeconds)
-            )
+            context.getString(R.string.tile_snoozed, presentation.formattedTime)
         )
     }
 }

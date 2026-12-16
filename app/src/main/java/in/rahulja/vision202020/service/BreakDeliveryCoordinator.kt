@@ -1,20 +1,17 @@
 package `in`.rahulja.vision202020.service
 
-import android.app.KeyguardManager
-import android.app.NotificationManager
-import android.content.Context
-import android.os.SystemClock
-import androidx.glance.appwidget.updateAll
+import `in`.rahulja.vision202020.domain.port.BreakOverlay
+import `in`.rahulja.vision202020.domain.port.KeyguardState
+import `in`.rahulja.vision202020.domain.port.OverlayPresentation
+import `in`.rahulja.vision202020.domain.port.SoundPlayer
+import `in`.rahulja.vision202020.domain.port.TimerNotifications
+import `in`.rahulja.vision202020.domain.port.VibrationPlayer
+import `in`.rahulja.vision202020.domain.port.WidgetUpdater
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
-import `in`.rahulja.vision202020.platform.notification.NotificationChannels
-import `in`.rahulja.vision202020.platform.notification.NotificationHelper
-import `in`.rahulja.vision202020.platform.overlay.OverlayManager
-import `in`.rahulja.vision202020.platform.sound.SoundAlertHelper
-import `in`.rahulja.vision202020.service.VisionTimerService
-import `in`.rahulja.vision202020.widget.VisionGlanceWidget
+import `in`.rahulja.vision202020.domain.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -22,19 +19,22 @@ import kotlinx.coroutines.launch
  * Break delivery: timer-notification rebuilds, overlay-vs-alert fallback, break
  * sounds, and throttled widget updates. Owns the delivery state (`breakAlertPosted`,
  * notification rebuild key, previous status) so the session controller stays about
- * session/command/lifecycle rules. WindowManager work stays on the caller's thread.
+ * session/command/lifecycle rules. All platform work goes through narrow ports.
  */
 class BreakDeliveryCoordinator(
-    private val context: Context,
-    private val notificationHelper: NotificationHelper,
-    val overlayManager: OverlayManager,
-    private val soundAlertHelper: SoundAlertHelper,
+    private val notifications: TimerNotifications,
+    val overlay: BreakOverlay,
+    private val keyguardState: KeyguardState,
+    private val soundPlayer: SoundPlayer,
+    private val vibrationPlayer: VibrationPlayer,
+    private val widgetUpdater: WidgetUpdater,
     private val engine: VisionTimerEngine,
     private val ticker: TickerController,
     private val applicationScope: CoroutineScope,
     private val currentPrefs: () -> UserPreferences,
     private val sessionStopped: () -> Boolean,
-    private val completeBreakFromUi: () -> Unit
+    private val completeBreakFromUi: () -> Unit,
+    private val uptimeMs: () -> Long
 ) {
 
     /** The break alert is posted once per break; the system chronometer does the counting. */
@@ -47,11 +47,7 @@ class BreakDeliveryCoordinator(
     /** A refused strict-mode skip must leave the user a way to the break screen. */
     fun repostBreakAlert() {
         val status = engine.state.value as? TimerStatus.RestBreak ?: return
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(
-            NotificationChannels.BREAK_ID,
-            notificationHelper.buildBreakAlertNotification(status, currentPrefs())
-        )
+        notifications.notifyBreakAlert(status, currentPrefs())
         breakAlertPosted = true
     }
 
@@ -65,16 +61,13 @@ class BreakDeliveryCoordinator(
     fun handleStateChange(status: TimerStatus) {
         // After stopTimer() the queued Idle emission must not resurrect a notification.
         if (sessionStopped()) return
-        val notificationManager =
-            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // Only rebuild the timer notification when its content changes.
-        val key = timerNotificationKey(status) + currentPrefs().strictMode + ":" + currentPrefs().snoozeMinutes
+        val prefs = currentPrefs()
+        val key = timerNotificationKey(status) + prefs.strictMode + ":" + prefs.snoozeMinutes
         if (key != lastTimerNotificationKey) {
             lastTimerNotificationKey = key
-            val notification =
-                notificationHelper.buildTimerNotification(status, currentPrefs().snoozeMinutes, currentPrefs().strictMode)
-            notificationManager.notify(NotificationChannels.TIMER_ID, notification)
+            notifications.notifyTimer(status, prefs.snoozeMinutes, prefs.strictMode)
         }
 
         when (status) {
@@ -83,54 +76,48 @@ class BreakDeliveryCoordinator(
                 // (guarded against screen-off) or the break would freeze forever.
                 if (ticker.isActive.not()) ticker.startIfRunning()
                 if (previousStatus !is TimerStatus.RestBreak) {
-                    soundAlertHelper.playBreakStarted(
-                        currentPrefs().soundEnabled,
-                        currentPrefs().vibrationIntensity
-                    )
+                    soundPlayer.playBreakStarted(prefs.soundEnabled)
+                    vibrationPlayer.playBreakStarted(prefs.vibrationIntensity)
                 }
 
-                val locked = (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
                 // Locked: an overlay would sit behind the keyguard, so the full-screen notification delivers the break.
-                val wantsOverlay = currentPrefs().enforcementMode == EnforcementMode.BLOCKER_OVERLAY && !locked
-                if (wantsOverlay && overlayManager.canDrawOverlays()) {
-                    overlayManager.showBreakOverlay(
-                        remainingSeconds = status.remainingSeconds,
-                        totalSeconds = status.totalSeconds,
-                        strictMode = currentPrefs().strictMode,
-                        snoozeMinutes = currentPrefs().snoozeMinutes,
-                        appTheme = currentPrefs().appTheme,
-                        kind = status.kind,
-                        ideaId = status.ideaId,
-                        showSuggestion = currentPrefs().breakSuggestionsEnabled,
+                val wantsOverlay = prefs.enforcementMode == EnforcementMode.BLOCKER_OVERLAY && !keyguardState.isKeyguardLocked
+                if (wantsOverlay && overlay.canDrawOverlays()) {
+                    overlay.showBreakOverlay(
+                        OverlayPresentation(
+                            remainingSeconds = status.remainingSeconds,
+                            totalSeconds = status.totalSeconds,
+                            strictMode = prefs.strictMode,
+                            snoozeMinutes = prefs.snoozeMinutes,
+                            appTheme = prefs.appTheme,
+                            kind = status.kind,
+                            ideaId = status.ideaId,
+                            showSuggestion = prefs.breakSuggestionsEnabled
+                        ),
                         onSkip = { completeBreakFromUi() },
-                        onSnooze = { engine.snooze(currentPrefs().snoozeMinutes * 60) }
+                        onSnooze = { engine.snooze(prefs.snoozeMinutes * 60) }
                     )
-                } else if (overlayManager.isShowing) {
+                } else if (overlay.isShowing) {
                     // Overlay no longer wanted/available (mode switched or permission revoked
                     // mid-break): drop the stale showing flag so the fallback below can post.
-                    overlayManager.dismissOverlay()
+                    overlay.dismissOverlay()
                 }
-                if (overlayManager.isShowing) {
+                if (overlay.isShowing) {
                     if (breakAlertPosted) {
-                        notificationManager.cancel(NotificationChannels.BREAK_ID)
+                        notifications.cancelBreakAlert()
                         breakAlertPosted = false
                     }
                 } else if (!breakAlertPosted) {
                     // Locked, no overlay permission, or OEM refused the window: always fall back.
-                    val alertNotification =
-                        notificationHelper.buildBreakAlertNotification(status, currentPrefs())
-                    notificationManager.notify(
-                        NotificationChannels.BREAK_ID,
-                        alertNotification
-                    )
+                    notifications.notifyBreakAlert(status, prefs)
                     breakAlertPosted = true
                 }
             }
 
             is TimerStatus.Working -> {
                 breakAlertPosted = false
-                overlayManager.dismissOverlay()
-                notificationManager.cancel(NotificationChannels.BREAK_ID)
+                overlay.dismissOverlay()
+                notifications.cancelBreakAlert()
                 if (status.isScreenPaused) {
                     ticker.stop()
                 } else if (ticker.isActive.not()) {
@@ -140,15 +127,15 @@ class BreakDeliveryCoordinator(
 
             is TimerStatus.Snoozed -> {
                 breakAlertPosted = false
-                overlayManager.dismissOverlay()
-                notificationManager.cancel(NotificationChannels.BREAK_ID)
+                overlay.dismissOverlay()
+                notifications.cancelBreakAlert()
                 if (ticker.isActive.not()) ticker.startIfRunning()
             }
 
             is TimerStatus.Idle -> {
                 breakAlertPosted = false
-                overlayManager.dismissOverlay()
-                notificationManager.cancel(NotificationChannels.BREAK_ID)
+                overlay.dismissOverlay()
+                notifications.cancelBreakAlert()
                 ticker.stop()
             }
         }
@@ -165,11 +152,23 @@ class BreakDeliveryCoordinator(
     }
 
     fun updateWidget(force: Boolean) {
-        val now = SystemClock.uptimeMillis()
-        if (!force && now - lastWidgetUpdateMs < VisionTimerService.WIDGET_UPDATE_INTERVAL_MS) return
+        val now = uptimeMs()
+        if (!force && now - lastWidgetUpdateMs < WidgetUpdater.UPDATE_INTERVAL_MS) return
         lastWidgetUpdateMs = now
         applicationScope.launch {
-            runCatchingCancellable { VisionGlanceWidget().updateAll(context) }
+            runCatchingCancellable { widgetUpdater.update() }
         }
+    }
+
+    fun dismissOverlay() {
+        overlay.dismissOverlay()
+    }
+
+    fun cancelAllNotifications() {
+        notifications.cancelAll()
+    }
+
+    fun onConfigurationChanged() {
+        overlay.onConfigurationChanged()
     }
 }

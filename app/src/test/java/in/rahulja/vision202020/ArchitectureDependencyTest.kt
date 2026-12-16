@@ -11,42 +11,158 @@ class ArchitectureDependencyTest {
 
     @Test
     fun domainImportsOnlyKotlinAndDomain() {
-        val domainFiles = File(sourceRoot, "domain").walkTopDown().filter { it.extension == "kt" }.toList()
-        assertTrue("domain sources must exist", domainFiles.isNotEmpty())
-        val violations = mutableListOf<String>()
-        for (file in domainFiles) {
-            for (import in importsOf(file)) {
-                val allowed = import.startsWith("in.rahulja.vision202020.domain.") ||
-                    import.startsWith("kotlin.") ||
-                    import.startsWith("kotlinx.") ||
-                    import.startsWith("java.") ||
-                    import.startsWith("javax.")
-                if (!allowed) violations += "${file.path}: $import"
-            }
-        }
+        val violations = checkPackage(
+            "domain",
+            allowed = listOf(
+                "in.rahulja.vision202020.domain.",
+                "kotlin.",
+                "kotlinx.",
+                "java.",
+                "javax."
+            )
+        )
         assertTrue("domain layer must stay pure Kotlin/coroutines:\n${violations.joinToString("\n")}", violations.isEmpty())
     }
 
     @Test
-    fun uiDoesNotImportServiceOrOverlayInternals() {
-        val uiFiles = File(sourceRoot, "ui").walkTopDown().filter { it.extension == "kt" }.toList()
-        assertTrue("ui sources must exist", uiFiles.isNotEmpty())
-        val forbidden = listOf(
-            "in.rahulja.vision202020.service.",
-            "in.rahulja.vision202020.platform.service.",
-            "in.rahulja.vision202020.platform.overlay.",
-            "in.rahulja.vision202020.platform.notification.NotificationHelper"
+    fun dataImportsOnlyDataDomainAndPlatformLibraries() {
+        val violations = checkPackage(
+            "data",
+            allowed = listOf(
+                "in.rahulja.vision202020.data.",
+                "in.rahulja.vision202020.domain.",
+                "android.",
+                "androidx.",
+                "kotlin.",
+                "kotlinx.",
+                "java.",
+                "javax."
+            )
         )
-        val violations = mutableListOf<String>()
-        for (file in uiFiles) {
-            for (import in importsOf(file)) {
-                if (forbidden.any { import.startsWith(it) }) violations += "${file.path}: $import"
+        assertTrue("data layer must not depend on app/ui/platform/service:\n${violations.joinToString("\n")}", violations.isEmpty())
+    }
+
+    @Test
+    fun platformAdaptersDependOnlyOnDomainAndAndroid() {
+        val violations = checkPackage(
+            "platform",
+            allowed = listOf(
+                "in.rahulja.vision202020.platform.",
+                "in.rahulja.vision202020.domain.",
+                "in.rahulja.vision202020.R",
+                "android.",
+                "androidx.",
+                "kotlin.",
+                "kotlinx.",
+                "java.",
+                "javax."
+            )
+        )
+        assertTrue(
+            "platform adapters must not depend on ui/service/data/other surfaces:\n${violations.joinToString("\n")}",
+            violations.isEmpty()
+        )
+    }
+
+    @Test
+    fun serviceDoesNotImportUiOrSurfaceImplementations() {
+        val violations = checkPackage(
+            "service",
+            allowed = listOf(
+                "in.rahulja.vision202020.service.",
+                "in.rahulja.vision202020.domain.",
+                "in.rahulja.vision202020.platform.",
+                "in.rahulja.vision202020.app.",
+                "android.",
+                "androidx.",
+                "kotlin.",
+                "kotlinx.",
+                "java.",
+                "javax."
+            )
+        )
+        assertTrue("service layer must not depend on ui/data/tile/widget:\n${violations.joinToString("\n")}", violations.isEmpty())
+        val staticAccess = filesUnder("ui").filter { file ->
+            file.readLines().any { line ->
+                val trimmed = line.trim()
+                !trimmed.startsWith("//") && !trimmed.startsWith("*") && trimmed.contains("VisionTimerService.")
             }
-            if (file.readLines().any { it.contains("VisionTimerService.") }) {
-                violations += "${file.path}: static VisionTimerService access"
+        }.map { "${it.path}: static VisionTimerService access" }
+        assertTrue("ui must not use static VisionTimerService access:\n${staticAccess.joinToString("\n")}", staticAccess.isEmpty())
+    }
+
+    @Test
+    fun uiDoesNotImportServicePlatformOrDataInternals() {
+        val violations = checkPackage(
+            "ui",
+            allowed = listOf(
+                "in.rahulja.vision202020.ui.",
+                "in.rahulja.vision202020.domain.",
+                "in.rahulja.vision202020.app.",
+                "in.rahulja.vision202020.R",
+                "com.mikepenz.",
+                "android.",
+                "androidx.",
+                "kotlin.",
+                "kotlinx.",
+                "java.",
+                "javax."
+            )
+        )
+        assertTrue("ui must not depend on service/platform/data/overlay internals:\n${violations.joinToString("\n")}", violations.isEmpty())
+    }
+
+    @Test
+    fun tileAndWidgetSurfacesUsePortsAndPresentationOnly() {
+        val violations = checkPackage(
+            "tile",
+            allowed = listOf(
+                "in.rahulja.vision202020.tile.",
+                "in.rahulja.vision202020.domain.",
+                "in.rahulja.vision202020.app.",
+                "in.rahulja.vision202020.R",
+                "android.",
+                "androidx.",
+                "kotlin.",
+                "kotlinx.",
+                "java.",
+                "javax."
+            )
+        ) + checkPackage(
+            "widget",
+            allowed = listOf(
+                "in.rahulja.vision202020.widget.",
+                "in.rahulja.vision202020.domain.",
+                "in.rahulja.vision202020.app.",
+                "in.rahulja.vision202020.ui.text.",
+                "in.rahulja.vision202020.ui.theme.",
+                "in.rahulja.vision202020.R",
+                "android.",
+                "androidx.",
+                "kotlin.",
+                "kotlinx.",
+                "java.",
+                "javax."
+            )
+        )
+        assertTrue(
+            "tile/widget must not depend on service/data/platform internals:\n${violations.joinToString("\n")}",
+            violations.isEmpty()
+        )
+    }
+
+    private fun filesUnder(packageName: String): List<File> {
+        val files = File(sourceRoot, packageName).walkTopDown().filter { it.extension == "kt" }.toList()
+        assertTrue("$packageName sources must exist", files.isNotEmpty())
+        return files
+    }
+
+    private fun checkPackage(packageName: String, allowed: List<String>): List<String> = buildList {
+        for (file in filesUnder(packageName)) {
+            for (import in importsOf(file)) {
+                if (allowed.none { import.startsWith(it) }) add("${file.path}: $import")
             }
         }
-        assertTrue("ui must not depend on service/overlay internals:\n${violations.joinToString("\n")}", violations.isEmpty())
     }
 
     private fun importsOf(file: File): List<String> = file.readLines()

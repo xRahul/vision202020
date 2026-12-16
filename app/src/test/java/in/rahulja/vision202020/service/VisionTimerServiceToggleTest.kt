@@ -6,17 +6,18 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import `in`.rahulja.vision202020.VisionApplication
 import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
 import `in`.rahulja.vision202020.data.preferences.dataStore
 import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
-import `in`.rahulja.vision202020.data.session.SessionWriteLane
 import `in`.rahulja.vision202020.data.session.sessionDataStore
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
+import `in`.rahulja.vision202020.domain.session.SessionWriteLane
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStateStore
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
-import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +38,7 @@ import org.robolectric.Shadows.shadowOf
 class VisionTimerServiceToggleTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private val app: VisionApplication get() = context as VisionApplication
     private val store = DataStoreSessionStore(context.sessionDataStore)
 
     @Before
@@ -44,7 +46,7 @@ class VisionTimerServiceToggleTest {
         Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 1)
         runBlocking { store.clear() }
         // Reset timer state via service companion (delegates to TimerStateStore)
-        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
+        app.container.timerStateMutator.updateStatus(TimerStatus.Idle)
     }
 
     private fun intent(action: String) = Intent(context, VisionTimerService::class.java).setAction(action)
@@ -87,15 +89,15 @@ class VisionTimerServiceToggleTest {
 
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse("toggle must wait for restore", shadowOf(service).isStoppedBySelf)
-        assertTrue(VisionTimerService.timerStatus.value is TimerStatus.Idle)
+        assertTrue(app.container.timerStateStore.state.value is TimerStatus.Idle)
         gate.complete(Unit)
 
         val paused = awaitCondition {
-            (VisionTimerService.timerStatus.value as? TimerStatus.Working)?.pauseReason == PauseReason.MANUAL
+            (app.container.timerStateStore.state.value as? TimerStatus.Working)?.pauseReason == PauseReason.MANUAL
         }
 
         assertTrue("restored session should be paused, not restarted", paused)
-        val working = VisionTimerService.timerStatus.value as TimerStatus.Working
+        val working = app.container.timerStateStore.state.value as TimerStatus.Working
         assertTrue("must keep restored cycle, not a fresh one", working.remainingAtPauseMs in 1L..600_000L)
         assertFalse(shadowOf(service).isStoppedBySelf)
     }
@@ -111,10 +113,10 @@ class VisionTimerServiceToggleTest {
         controller.withIntent(intent(VisionTimerService.ACTION_TOGGLE)).startCommand(0, 2)
         gate.complete(Unit)
 
-        val started = awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working }
+        val started = awaitCondition { app.container.timerStateStore.state.value is TimerStatus.Working }
 
         assertTrue("toggle on empty store should start a session", started)
-        assertEquals(PauseReason.NONE, (VisionTimerService.timerStatus.value as TimerStatus.Working).pauseReason)
+        assertEquals(PauseReason.NONE, (app.container.timerStateStore.state.value as TimerStatus.Working).pauseReason)
         assertFalse(shadowOf(service).isStoppedBySelf)
     }
 
@@ -139,7 +141,7 @@ class VisionTimerServiceToggleTest {
 
         pumpFor(500)
 
-        assertTrue("a toggle queued before STOP must not start a session", VisionTimerService.timerStatus.value is TimerStatus.Idle)
+        assertTrue("a toggle queued before STOP must not start a session", app.container.timerStateStore.state.value is TimerStatus.Idle)
     }
 
     @Test
@@ -167,10 +169,10 @@ class VisionTimerServiceToggleTest {
         controller.withIntent(intent(VisionTimerService.ACTION_COMPLETE_BREAK)).startCommand(0, 2)
         gate.complete(Unit)
 
-        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.RestBreak })
+        assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.RestBreak })
         pumpFor(500)
 
-        assertTrue("strict break must survive a non-UI complete", VisionTimerService.timerStatus.value is TimerStatus.RestBreak)
+        assertTrue("strict break must survive a non-UI complete", app.container.timerStateStore.state.value is TimerStatus.RestBreak)
         assertFalse(shadowOf(service).isStoppedBySelf)
     }
 
@@ -202,10 +204,10 @@ class VisionTimerServiceToggleTest {
         controller.withIntent(intent(VisionTimerService.ACTION_COMPLETE_BREAK)).startCommand(0, 2)
         gate.complete(Unit)
 
-        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working })
+        assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.Working })
         pumpFor(500)
 
-        val working = VisionTimerService.timerStatus.value as TimerStatus.Working
+        val working = app.container.timerStateStore.state.value as TimerStatus.Working
         assertTrue("stale complete must keep the restored cycle", working.remainingSeconds <= 600)
         assertEquals("no break-ended alert for a session that is not on break", 0, breakEndedCalls)
     }
@@ -244,7 +246,7 @@ class VisionTimerServiceToggleTest {
         }
         val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
         controller.create().startCommand(0, 1)
-        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.RestBreak })
+        assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.RestBreak })
         // Restore applies the stored preferences after loading the snapshot.
         shadowOf(Looper.getMainLooper()).idle()
         activeController = controller
@@ -265,7 +267,7 @@ class VisionTimerServiceToggleTest {
         activeController!!.withIntent(intent(VisionTimerService.ACTION_TOGGLE)).startCommand(0, 2)
 
         assertTrue("break notification must be re-posted", awaitCondition { breakNotificationPosted() })
-        assertTrue(VisionTimerService.timerStatus.value is TimerStatus.RestBreak)
+        assertTrue(app.container.timerStateStore.state.value is TimerStatus.RestBreak)
     }
 
     @Test
@@ -276,7 +278,7 @@ class VisionTimerServiceToggleTest {
         activeController!!.withIntent(intent(VisionTimerService.ACTION_COMPLETE_BREAK)).startCommand(0, 2)
 
         assertTrue("break notification must be re-posted", awaitCondition { breakNotificationPosted() })
-        assertTrue(VisionTimerService.timerStatus.value is TimerStatus.RestBreak)
+        assertTrue(app.container.timerStateStore.state.value is TimerStatus.RestBreak)
     }
 
     @Test
@@ -287,7 +289,7 @@ class VisionTimerServiceToggleTest {
             .putExtra(VisionTimerService.EXTRA_FROM_BREAK_UI, true)
         activeController!!.withIntent(completion).startCommand(0, 2)
 
-        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working })
+        assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.Working })
     }
 
     @Test
@@ -296,7 +298,7 @@ class VisionTimerServiceToggleTest {
 
         activeController!!.withIntent(intent(VisionTimerService.ACTION_COMPLETE_BREAK)).startCommand(0, 2)
 
-        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working })
+        assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.Working })
     }
 
     private fun saveRunningWorking() {
@@ -331,7 +333,7 @@ class VisionTimerServiceToggleTest {
         gate.complete(Unit)
         pumpFor(500)
 
-        val working = VisionTimerService.timerStatus.value as? TimerStatus.Working
+        val working = app.container.timerStateStore.state.value as? TimerStatus.Working
         assertTrue(
             "queued toggle must not pause the START session, was $working",
             working != null && working.pauseReason == PauseReason.NONE
@@ -352,7 +354,7 @@ class VisionTimerServiceToggleTest {
         gate.complete(Unit)
         pumpFor(500)
 
-        val working = VisionTimerService.timerStatus.value as? TimerStatus.Working
+        val working = app.container.timerStateStore.state.value as? TimerStatus.Working
         assertTrue(
             "queued pause must not apply to the START session, was $working",
             working != null && working.pauseReason == PauseReason.NONE
@@ -376,7 +378,7 @@ class VisionTimerServiceToggleTest {
 
         assertTrue(
             "toggle queued before STOP must not start after an intervening RESTORE",
-            VisionTimerService.timerStatus.value is TimerStatus.Idle
+            app.container.timerStateStore.state.value is TimerStatus.Idle
         )
     }
 
@@ -386,7 +388,7 @@ class VisionTimerServiceToggleTest {
         val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
         val service = controller.get()
         controller.create().startCommand(0, 1)
-        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.Working })
+        assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.Working })
 
         // Occupy the single session-write lane so the STOP clear cannot complete.
         val laneStarted = CompletableDeferred<Unit>()

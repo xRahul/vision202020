@@ -5,7 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.platform.notification.NotificationChannels
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

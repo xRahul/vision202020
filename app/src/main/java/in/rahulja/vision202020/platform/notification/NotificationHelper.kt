@@ -3,23 +3,21 @@ package `in`.rahulja.vision202020.platform.notification
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import androidx.core.app.NotificationCompat
 import `in`.rahulja.vision202020.R
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
+import `in`.rahulja.vision202020.domain.port.TimerNotifications
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
-import `in`.rahulja.vision202020.ui.main.MainActivity
 
-class NotificationHelper(private val context: Context) {
+class NotificationHelper(private val context: Context, private val targets: NotificationTargets) : TimerNotifications {
 
     private val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val contentFactory = NotificationContentFactory(context)
-    private val actionFactory = NotificationActionFactory(context)
+    private val actionFactory = NotificationActionFactory(context, targets)
 
     fun createChannels() {
         // Channel for ongoing timer ticker (low importance, no intrusive sound every second)
@@ -32,7 +30,7 @@ class NotificationHelper(private val context: Context) {
             setShowBadge(false)
         }
 
-        // Break channel intentionally carries no sound/vibration. SoundAlertHelper owns
+        // Break channel intentionally carries no sound/vibration. SoundPlayer/VibrationPlayer own
         // both so the "Sound" and "Vibration" preferences are the single source of truth.
         // Versioned id so existing installs pick up the silent configuration.
         val breakChannel = NotificationChannel(
@@ -51,22 +49,12 @@ class NotificationHelper(private val context: Context) {
     }
 
     fun buildTimerNotification(status: TimerStatus, snoozeMinutes: Int = 5, strictMode: Boolean = false): Notification {
-        val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openAppPendingIntent = PendingIntent.getActivity(
-            context,
-            0,
-            openAppIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
         val (title, contentText, isOngoing) = contentFactory.timerContent(status)
         val builder = NotificationCompat.Builder(context, NotificationChannels.TIMER)
             .setSmallIcon(R.drawable.ic_stat_vision)
             .setContentTitle(title)
             .setContentText(contentText)
-            .setContentIntent(openAppPendingIntent)
+            .setContentIntent(targets.openAppPendingIntent())
             .setOngoing(isOngoing)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -77,8 +65,6 @@ class NotificationHelper(private val context: Context) {
     }
 
     fun buildBreakAlertNotification(status: TimerStatus.RestBreak, preferences: UserPreferences): Notification {
-        val fullScreenPendingIntent = BreakLauncher.pendingIntent(context)
-
         val builder = NotificationCompat.Builder(context, NotificationChannels.BREAK)
             .setSmallIcon(R.drawable.ic_stat_vision)
             .setContentTitle(
@@ -101,7 +87,7 @@ class NotificationHelper(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setSilent(!preferences.soundEnabled)
             .setOnlyAlertOnce(true)
-            .setFullScreenIntent(fullScreenPendingIntent, true)
+            .setFullScreenIntent(targets.breakPendingIntent(), true)
             .setAutoCancel(true)
             // Posted once per break; the system counts down, so no per-second reposts.
             .setWhen(System.currentTimeMillis() + status.remainingSeconds * 1000L)
@@ -112,7 +98,20 @@ class NotificationHelper(private val context: Context) {
         return builder.build()
     }
 
-    companion object {
-        fun formatTime(totalSeconds: Int): String = TimeFormatter.format(totalSeconds)
+    override fun notifyTimer(status: TimerStatus, snoozeMinutes: Int, strictMode: Boolean) {
+        notificationManager.notify(NotificationChannels.TIMER_ID, buildTimerNotification(status, snoozeMinutes, strictMode))
+    }
+
+    override fun notifyBreakAlert(status: TimerStatus.RestBreak, preferences: UserPreferences) {
+        notificationManager.notify(NotificationChannels.BREAK_ID, buildBreakAlertNotification(status, preferences))
+    }
+
+    override fun cancelBreakAlert() {
+        notificationManager.cancel(NotificationChannels.BREAK_ID)
+    }
+
+    override fun cancelAll() {
+        notificationManager.cancel(NotificationChannels.TIMER_ID)
+        notificationManager.cancel(NotificationChannels.BREAK_ID)
     }
 }

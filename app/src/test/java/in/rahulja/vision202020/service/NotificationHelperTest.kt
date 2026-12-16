@@ -2,11 +2,13 @@ package `in`.rahulja.vision202020.service
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import `in`.rahulja.vision202020.app.AppNavigation
 import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.timer.BreakKind
+import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -27,7 +29,7 @@ class NotificationHelperTest {
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
         notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationHelper = NotificationHelper(context)
+        notificationHelper = NotificationHelper(context, AppNavigation(context))
     }
 
     @Test
@@ -162,8 +164,8 @@ class NotificationHelperTest {
 
     @Test
     fun testFormatTime() {
-        assertEquals("20:00", NotificationHelper.formatTime(1200))
-        assertEquals("00:20", NotificationHelper.formatTime(20))
-        assertEquals("05:09", NotificationHelper.formatTime(309))
+        assertEquals("20:00", TimeFormatter.format(1200))
+        assertEquals("00:20", TimeFormatter.format(20))
+        assertEquals("05:09", TimeFormatter.format(309))
     }
 }

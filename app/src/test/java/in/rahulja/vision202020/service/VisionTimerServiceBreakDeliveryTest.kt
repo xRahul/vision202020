@@ -7,14 +7,15 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import `in`.rahulja.vision202020.VisionApplication
 import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
 import `in`.rahulja.vision202020.data.preferences.dataStore
 import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
 import `in`.rahulja.vision202020.data.session.sessionDataStore
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.platform.notification.NotificationChannels
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -33,13 +34,14 @@ import org.robolectric.shadows.ShadowSettings
 class VisionTimerServiceBreakDeliveryTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private val app: VisionApplication get() = context as VisionApplication
     private val store = DataStoreSessionStore(context.sessionDataStore)
 
     @Before
     fun setUp() {
         Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 1)
         runBlocking { store.clear() }
-        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
+        app.container.timerStateMutator.updateStatus(TimerStatus.Idle)
         ShadowSettings.setCanDrawOverlays(true)
     }
 
@@ -83,7 +85,7 @@ class VisionTimerServiceBreakDeliveryTest {
         }
         val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
         controller.create().startCommand(0, 1)
-        assertTrue(awaitCondition { VisionTimerService.timerStatus.value is TimerStatus.RestBreak })
+        assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.RestBreak })
         shadowOf(Looper.getMainLooper()).idle()
         return controller.get()
     }
@@ -92,7 +94,7 @@ class VisionTimerServiceBreakDeliveryTest {
     fun lockedKeyguardUsesFullScreenNotification() {
         val service = startBreak(locked = true)
 
-        assertFalse("no overlay behind the keyguard", service.overlayManager.isShowing)
+        assertFalse("no overlay behind the keyguard", service.controller.overlay.isShowing)
         assertNotNull("break notification must be posted", breakNotification())
         assertNotNull(breakNotification().fullScreenIntent)
     }
@@ -106,7 +108,7 @@ class VisionTimerServiceBreakDeliveryTest {
         // Called directly: once the overlay's animation runs, idling the looper races the robolectric clock past the break.
         service.onUserPresent()
 
-        assertTrue(service.overlayManager.isShowing)
+        assertTrue(service.controller.overlay.isShowing)
         assertNull("alert notification must be withdrawn", breakNotification())
     }
 
@@ -117,14 +119,14 @@ class VisionTimerServiceBreakDeliveryTest {
         val service = startBreak(locked = true)
         lockKeyguard(false)
         service.onUserPresent()
-        assertTrue(service.overlayManager.isShowing)
+        assertTrue(service.controller.overlay.isShowing)
 
         ShadowSettings.setCanDrawOverlays(false)
         // onUserPresent() routes straight to handleStateChange() for a RestBreak:
         // the deterministic public trigger for re-evaluating break delivery.
         service.onUserPresent()
 
-        assertFalse("revoked overlay must be dismissed", service.overlayManager.isShowing)
+        assertFalse("revoked overlay must be dismissed", service.controller.overlay.isShowing)
         assertNotNull("break notification fallback must be posted", breakNotification())
     }
 
@@ -134,7 +136,7 @@ class VisionTimerServiceBreakDeliveryTest {
         val service = startBreak(locked = true)
         lockKeyguard(false)
         service.onUserPresent()
-        assertTrue(service.overlayManager.isShowing)
+        assertTrue(service.controller.overlay.isShowing)
 
         runBlocking {
             DataStorePreferencesRepository(context.dataStore).updateEnforcementMode(EnforcementMode.NOTIFICATION_ONLY)
@@ -142,7 +144,7 @@ class VisionTimerServiceBreakDeliveryTest {
 
         assertTrue(
             "overlay must dismiss and notification must post",
-            awaitCondition { !service.overlayManager.isShowing && breakNotification() != null }
+            awaitCondition { !service.controller.overlay.isShowing && breakNotification() != null }
         )
     }
 

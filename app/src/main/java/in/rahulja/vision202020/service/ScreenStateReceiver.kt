@@ -5,48 +5,40 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import `in`.rahulja.vision202020.domain.port.ScreenStateSource
 
-class ScreenStateReceiver(
-    private val onScreenOn: () -> Unit,
-    private val onScreenOff: () -> Unit,
-    private val onUserPresent: () -> Unit = {}
-) : BroadcastReceiver() {
+/** Android broadcast-backed screen/user-present source; registration is delegated by the controller. */
+class ScreenStateReceiver(private val context: Context) : ScreenStateSource {
 
-    private var isRegistered = false
+    private var receiver: BroadcastReceiver? = null
 
-    override fun onReceive(context: Context?, intent: Intent?) {
-        when (intent?.action) {
-            Intent.ACTION_SCREEN_ON -> onScreenOn()
-            Intent.ACTION_SCREEN_OFF -> onScreenOff()
-            Intent.ACTION_USER_PRESENT -> onUserPresent()
+    override fun register(onScreenOn: () -> Unit, onScreenOff: () -> Unit, onUserPresent: () -> Unit) {
+        if (receiver != null) return
+        val newReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_ON -> onScreenOn()
+                    Intent.ACTION_SCREEN_OFF -> onScreenOff()
+                    Intent.ACTION_USER_PRESENT -> onUserPresent()
+                }
+            }
         }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(context, newReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiver = newReceiver
     }
 
-    fun register(context: Context) {
-        if (!isRegistered) {
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_USER_PRESENT)
-            }
-            ContextCompat.registerReceiver(
-                context,
-                this,
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-            isRegistered = true
+    override fun unregister() {
+        val current = receiver ?: return
+        try {
+            context.unregisterReceiver(current)
+        } catch (e: IllegalArgumentException) {
+            // Already unregistered
         }
-    }
-
-    fun unregister(context: Context) {
-        if (isRegistered) {
-            try {
-                context.unregisterReceiver(this)
-            } catch (e: IllegalArgumentException) {
-                // Already unregistered
-            }
-            isRegistered = false
-        }
+        receiver = null
     }
 }

@@ -5,7 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
-import `in`.rahulja.vision202020.platform.notification.NotificationChannels
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
 import `in`.rahulja.vision202020.service.VisionTimerService
 import org.junit.After
 import org.junit.Assert.assertTrue
