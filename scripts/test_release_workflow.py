@@ -34,12 +34,19 @@ class ReleaseWorkflowTest(unittest.TestCase):
     def test_prepare_job_gates_and_dispatches(self) -> None:
         self.assertIn("github.ref_type == 'branch'", self.prepare)
         self.assertIn("gh pr create", self.prepare)
-        self.assertIn("gh pr merge", self.prepare)
-        self.assertIn("gh workflow run ci.yml --ref", self.prepare)
+        self.assertIn("pulls/$PR_NUMBER/merge", self.prepare)
         self.assertIn("gh workflow run release.yml --ref", self.prepare)
         self.assertIn("actions: write", self.prepare)
         self.assertIn("pull-requests: write", self.prepare)
         self.assertIn("git ls-remote --tags origin", self.prepare)
+        self.assertIn("secrets.RELEASE_TOKEN", self.prepare)
+        self.assertNotIn("gh workflow run ci.yml --ref", self.prepare)
+
+    def test_prepare_uses_release_token_for_pr_and_no_skip_ci(self) -> None:
+        self.assertIn("x-access-token:${RELEASE_TOKEN}", self.prepare)
+        self.assertIn("x-access-token:${GITHUB_TOKEN}", self.prepare)
+        self.assertNotIn("[skip ci]", self.prepare)
+        self.assertIn('if [ -z "${RELEASE_TOKEN:-}" ]', self.prepare)
 
     def test_build_job_is_tag_only_and_attests(self) -> None:
         self.assertIn("github.ref_type == 'tag'", self.build)
@@ -53,9 +60,9 @@ class ReleaseWorkflowTest(unittest.TestCase):
         # Normalize case/quotes: YAML runs `"$APKSIGNER" verify ...`.
         normalized = self.prepare.lower().replace('"', "")
         verify = normalized.index("apksigner verify")
-        push_branch = normalized.index("git push origin head:refs/heads/$branch")
-        merge = normalized.index("gh pr merge")
-        push_tag = normalized.index("git push origin refs/tags/$tag_name")
+        push_branch = normalized.index("head:refs/heads/$branch")
+        merge = normalized.index("pulls/$pr_number/merge")
+        push_tag = normalized.index("refs/tags/$tag_name")
         dispatch = normalized.index("gh workflow run release.yml --ref")
         self.assertLess(
             verify,
@@ -144,8 +151,9 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertLess(attest, verify, "attestation commit check must follow attest")
         self.assertLess(verify, publish, "attestation commit check must precede publish")
 
-    def test_build_checkout_does_not_persist_credentials(self) -> None:
+    def test_checkouts_do_not_persist_credentials(self) -> None:
         self.assertIn("persist-credentials: false", self.build)
+        self.assertIn("persist-credentials: false", self.prepare)
 
     def test_prepare_resume_mode_and_dispatch_retry(self) -> None:
         self.assertIn("outputs.mode", self.prepare)
@@ -154,7 +162,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_prepare_generates_sbom_before_push(self) -> None:
         sbom = self.prepare.index("cyclonedxBom")
-        push = self.prepare.index("git push origin \"HEAD:refs/heads/$BRANCH\"")
+        push = self.prepare.index("HEAD:refs/heads/$BRANCH")
         self.assertLess(sbom, push)
 
     def test_fdroid_recipe_commit_not_masked_and_verified_in_build(self) -> None:
