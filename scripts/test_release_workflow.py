@@ -57,13 +57,15 @@ class ReleaseWorkflowTest(unittest.TestCase):
             self.assertNotIn(forbidden, self.build)
 
     def test_prepare_verifies_branch_pr_and_tag_order(self) -> None:
-        # Normalize case/quotes: YAML runs `"$APKSIGNER" verify ...`.
-        normalized = self.prepare.lower().replace('"', "")
-        verify = normalized.index("apksigner verify")
-        push_branch = normalized.index("head:refs/heads/$branch")
-        merge = normalized.index("pulls/$pr_number/merge")
-        push_tag = normalized.index("refs/tags/$tag_name")
-        dispatch = normalized.index("gh workflow run release.yml --ref")
+        verify = self.prepare.index('"$APKSIGNER" verify --print-certs')
+        push_branch = self.prepare.index(
+            'git push "https://x-access-token:${RELEASE_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$BRANCH"'
+        )
+        merge = self.prepare.index("pulls/$PR_NUMBER/merge")
+        push_tag = self.prepare.index(
+            'git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" "refs/tags/$TAG_NAME"'
+        )
+        dispatch = self.prepare.index("gh workflow run release.yml --ref")
         self.assertLess(
             verify,
             push_branch,
@@ -90,6 +92,10 @@ class ReleaseWorkflowTest(unittest.TestCase):
             self.build,
             "build-and-release must use the pinned versionCode from "
             "version.properties; the GIT_COUNT fallback is deleted",
+        )
+        self.assertIsNone(
+            re.search(r"rev-list\s+--count", self.build),
+            "build-and-release must not derive versionCode from git rev-list --count",
         )
 
     def test_build_job_builds_before_attesting(self) -> None:
@@ -157,8 +163,23 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_prepare_resume_mode_and_dispatch_retry(self) -> None:
         self.assertIn("outputs.mode", self.prepare)
+        self.assertIn("MODE=resume", self.prepare)
+        self.assertIn("echo \"mode=$MODE\"", self.prepare)
+        self.assertIn("if [ \"$MODE\" = resume ]", self.prepare)
         self.assertIn("gh release view", self.prepare)
         self.assertIn("sleep", self.prepare)
+
+    def test_prepare_check_runs_pagination(self) -> None:
+        self.assertIn('gh api --paginate --slurp "repos/$REPO/commits/$SHA/check-runs?per_page=100"', self.prepare)
+        self.assertIn(".[].check_runs[]", self.prepare)
+
+    def test_build_rechecks_tag_and_release_before_draft(self) -> None:
+        recheck = self.build.index("Re-verify Tag and Release State Before Draft")
+        attest = self.build.index("actions/attest-build-provenance@")
+        publish = self.build.index("softprops/action-gh-release@")
+        self.assertLess(attest, recheck, "tag/release recheck must run after attestation")
+        self.assertLess(recheck, publish, "tag/release recheck must run before draft release")
+        self.assertIn('git ls-remote origin "refs/tags/$TAG_NAME^{}"', self.build)
 
     def test_prepare_generates_sbom_before_push(self) -> None:
         sbom = self.prepare.index("cyclonedxBom")

@@ -311,8 +311,8 @@ jobs:
           for attempt in $(seq 1 120); do
             ALL_DONE=1
             for name in "${REQUIRED[@]}"; do
-              LINE=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-                --jq "([.check_runs[] | select(.name == \"$name\")] | sort_by(.started_at) | last) | if . == null then \"missing\t\" else \"\(.status)\t\(.conclusion // \"\")\" end")
+              LINE=$(gh api --paginate --slurp "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
+                | jq -r --arg name "$name" '([.[].check_runs[] | select(.name == $name)] | sort_by(.started_at) | last) | if . == null then "missing\t" else "\(.status)\t\(.conclusion // "")" end')
               STATUS=$(printf '%s' "$LINE" | cut -f1)
               CONCLUSION=$(printf '%s' "$LINE" | cut -f2)
               if [ -z "$STATUS" ] || [ "$STATUS" != "completed" ]; then
@@ -367,10 +367,16 @@ jobs:
       - name: Dispatch Tag Build
         env:
           GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.versioning.outputs.mode }}
           TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
         run: |
           set -e
+          if [ "$MODE" = resume ] && gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "ERROR: release for $TAG_NAME already exists; refusing to dispatch tag build." >&2
+            exit 1
+          fi
           for attempt in 1 2 3; do
+            # bump is required by workflow_dispatch input schema on tag refs; the tag build ignores it.
             if gh workflow run release.yml --ref "$TAG_NAME" -f bump=patch; then
               exit 0
             fi
@@ -658,6 +664,27 @@ jobs:
           fi
           if [ "$PREDICATE_SHA" != "$EXPECTED_SHA" ]; then
             echo "ERROR: attestation gitCommit $PREDICATE_SHA != tag commit $EXPECTED_SHA; refusing to publish." >&2
+            exit 1
+          fi
+
+      - name: Re-verify Tag and Release State Before Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
+          EXPECTED_SHA: ${{ steps.versioning.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "ERROR: release for $TAG_NAME already exists; refusing to create a second release." >&2
+            exit 1
+          fi
+          ACTUAL_SHA=$(git ls-remote origin "refs/tags/$TAG_NAME^{}" | awk '{print $1}')
+          if [ -z "$ACTUAL_SHA" ]; then
+            echo "ERROR: remote tag $TAG_NAME not found; refusing to publish." >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "ERROR: remote tag $TAG_NAME moved to $ACTUAL_SHA (expected $EXPECTED_SHA); refusing to publish." >&2
             exit 1
           fi
 
