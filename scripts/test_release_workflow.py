@@ -169,9 +169,20 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("gh release view", self.prepare)
         self.assertIn("sleep", self.prepare)
 
-    def test_prepare_check_runs_pagination(self) -> None:
-        self.assertIn('gh api --paginate --slurp "repos/$REPO/commits/$SHA/check-runs?per_page=100"', self.prepare)
-        self.assertIn(".[].check_runs[]", self.prepare)
+    def test_prepare_polls_required_jobs_via_actions_api(self) -> None:
+        self.assertIn(
+            'gh api --paginate --slurp "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100"',
+            self.prepare,
+        )
+        self.assertIn(
+            'gh api --paginate --slurp "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100"',
+            self.prepare,
+        )
+        self.assertIn("jq -c '.[].jobs[]'", self.prepare)
+        self.assertIn("select(.name == $name)", self.prepare)
+        self.assertNotIn("/check-runs", self.prepare)
+        self.assertIn("Actions read", self.prepare)
+        self.assertNotIn("Checks read", self.prepare)
 
     def test_store_validation_dispatched_after_publish(self) -> None:
         publish = self.build.index("gh release edit")
