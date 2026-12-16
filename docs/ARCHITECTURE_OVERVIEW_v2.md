@@ -5,15 +5,15 @@
 Vision 20-20-20 is an Android foreground-service–driven timer for the 20-20-20 rest pattern (20 minutes of work, a 20-second look-away break, optional long breaks). The codebase is a single Gradle module organized into layered packages with a manual composition root:
 
 - **`domain/`** — pure Kotlin/coroutines types, policies, ports and the stateful `VisionTimerEngine`. No Android, DataStore, Compose or service imports; guarded by `ArchitectureDependencyTest`.
-- **`data/`** — DataStore adapters (`DataStorePreferencesRepository`, `DataStoreSessionStore`), snapshot codec (`SessionSnapshotCodec`) and `SessionWriteLane`.
-- **`platform/`** — Android adapters for notifications, overlay, sound/vibration, plus the manifest-declared tile/widget/boot components.
-- **`service/`** — thin `VisionTimerService` Android component plus the extracted session controller and collaborators (`TimerSessionController`, `SessionRestorer`, `SnapshotWriter`, `TickerController`, `BreakDeliveryCoordinator`, `ServiceTimerCommands`). The `service` package name is manifest-compatible and intentionally preserved.
-- **`ui/`** — Compose screens, stateless section composables, state holders (`MainViewModel`, `BreakViewModel`) and shared presentation (`TimerPresentation`, `TimeFormatter`) built from immutable UI state.
-- **`app/`** — `AppContainer` composition root owned by `VisionApplication`; wires repositories, the shared `TimerStateStoreImpl`, monotonic clock and `TimerCommands`.
+- **`data/`** — DataStore adapters (`DataStorePreferencesRepository`, `DataStoreSessionStore`), snapshot codec (`SessionSnapshotCodec`) and boot count helper (`BootCount`). The sequential `SessionWriteLane` lives in `domain/session/`.
+- **`platform/`** — Android adapters for notifications (`NotificationHelper` + content/action factories + injected `NotificationTargets`), overlay (`OverlayManager` composed of `OverlayStatusAdapter` + `OverlayWindowHost`), sound (`ToneSoundPlayer`), vibration (`AndroidVibrationPlayer`) and device state (`AndroidKeyguardState`). Manifest-declared Android components stay in their original packages: `VisionTileService` (`tile/`), `VisionGlanceWidget` (`widget/`), `VisionTimerService`/`BootReceiver` (`service/`).
+- **`service/`** — thin `VisionTimerService` Android adapter plus the extracted session controller and collaborators (`TimerSessionController`, `SessionRestorer`, `SnapshotWriter`, `TickerController`, `BreakDeliveryCoordinator`, `ServiceTimerCommands`, `AndroidTimerServiceHost`, `ScreenStateReceiver`). The `service` package name is manifest-compatible and intentionally preserved.
+- **`ui/`** — Compose screens, stateless section composables, state holders (`MainViewModel`, `BreakViewModel`), shared `TimerPresentation` (`ui/text/`) and overlay content view (`ui/overlay/BreakOverlayView.kt`) built from immutable UI state. `TimeFormatter` and shared `StatusPresentation` live in `domain/timer/`.
+- **`app/`** — `AppContainer` composition root owned by `VisionApplication`; wires repositories, the shared `TimerStateStoreImpl`, monotonic clock, `TimerCommands`, platform adapters, `AppNavigation` and the service controller/delivery graph.
 
-The dependency direction is `ui → domain`, `platform → domain`, `data → domain`; `app` wires concrete implementations and only `app`/platform adapters construct Android dependencies. `domain` has no Android dependency. Interfaces exist only at external boundaries (time, timer state, preferences, session persistence, timer commands, platform effects).
+The dependency direction is enforced by `ArchitectureDependencyTest`: `domain` imports only Kotlin/coroutines/JDK and `domain.*`; `data` imports only data/domain/Android libraries; `platform` imports only platform/domain/Android libraries (never UI, service, data or surfaces); `service` imports domain/platform/app/Android (never UI, data, tile or widget); `ui` imports domain/app/Android/Compose libraries (never service, platform, data, overlay internals or static service access); `tile`/`widget` use domain/app and widget presentation/theme only (never service/data/platform internals). `app` is the composition root and may import concrete implementations. Interfaces exist only at external boundaries (time, timer state, preferences, session persistence, timer commands, timer host, notifications, overlay, sound, vibration, widget updates, keyguard, screen-state source).
 
-**Core invariant**: The engine owns timer state; `TimerSessionController` is the single writer that publishes it to the process-wide `TimerStateStore`. Every surface (Activity, ViewModel, tile, widget, overlay) observes `StateFlow<TimerStatus>` and dispatches actions through `TimerCommands` — never by mutating state directly.
+**Core invariant**: The engine owns timer state; `TimerSessionController` is the single writer that publishes it to the process-wide `TimerStateStore`. Activities/ViewModels, tile and widget observe `StateFlow<TimerStatus>` and dispatch through `TimerCommands`; the overlay observes `OverlayPresentation` pushed by `BreakDeliveryCoordinator` and reports skip/snooze back through controller callbacks. No surface mutates state directly.
 
 ---
 
@@ -50,8 +50,9 @@ TimerStateMutator → AppContainer.timerStateStore (StateFlow<TimerStatus>)
         │
         ├─► UI ViewModels / Compose screens
         ├─► VisionTileService  (TileStatusMapper)
-        ├─► VisionGlanceWidget (TimerPresentation)
-        └─► OverlayManager
+        └─► VisionGlanceWidget (TimerPresentation)
+
+BreakDeliveryCoordinator ──► BreakOverlay port (OverlayManager: OverlayStatusAdapter + OverlayWindowHost)
 ```
 
 **Domain ownership**
@@ -63,7 +64,7 @@ TimerStateMutator → AppContainer.timerStateStore (StateFlow<TimerStatus>)
 | `BreakIdeaCatalog`, `BreakIdeaId`, `BreakIdeaDeck` | Stable idea IDs, shuffle-bag rotation without immediate repeat |
 | `BreakActionPolicy` | Strict-mode action decisions shared by notification, tile, widget, break screen and session controller |
 | `SessionSnapshot`, `SessionSnapshotCodec` | Snapshot model and v3 wire validation |
-| `TimerPresentation`, `TimeFormatter` | Shared title/action labels and `mm:ss` formatting for glanceable surfaces |
+| `StatusPresentation`, `TimeFormatter` (domain/timer), `TimerPresentation` (ui/text) | Shared status classification/formatting and surface-specific labels for glanceable surfaces |
 | `StrictSafePreferences`, `strictSafeOnError` | Fail-closed preference error policy shared by service, ViewModels and surfaces |
 
 **Threading**
@@ -73,8 +74,8 @@ TimerStateMutator → AppContainer.timerStateStore (StateFlow<TimerStatus>)
 | `VisionTimerEngine` | Caller's thread (pure Kotlin) | State exposed as `StateFlow`; no Android calls |
 | `TimerSessionController` | Main (`serviceScope = SupervisorJob + Dispatchers.Main`) | Owns command ordering, restore coordination, ticker and delivery ordering |
 | `TickerController` | Main service scope | Coroutine `delay(1000)` loop; stopped while screen is off |
-| DataStore repositories (`DataStorePreferencesRepository`, `DataStoreSessionStore`) | IO dispatcher (DataStore) | Suspend reads/writes; `SessionWriteLane` serializes snapshot saves |
-| `OverlayManager` | Main (WindowManager) | ComposeView with its own `LifecycleOwner` |
+| DataStore repositories (`DataStorePreferencesRepository`, `DataStoreSessionStore`) | IO dispatcher (DataStore) | Suspend reads/writes; `SnapshotWriter` serializes saves on `domain.session.SessionWriteLane` |
+| `OverlayManager` (`OverlayStatusAdapter` + `OverlayWindowHost`) | Main (WindowManager) | Hosts injected content View with its own `LifecycleOwner`; disposition stays on main |
 | `VisionTimerService` | Main (service lifecycle) | Thin Android adapter; `onStartCommand` delegates to controller |
 | `BootReceiver` / `ScreenStateReceiver` | Main (broadcast) | Minimal work; forward to service/controller |
 
@@ -83,10 +84,10 @@ TimerStateMutator → AppContainer.timerStateStore (StateFlow<TimerStatus>)
 ## API Design Principles
 
 - **Single writer**: `TimerSessionController` owns mutations via the engine and publishes state through `TimerStateMutator`; the store is app-scoped and injected by `AppContainer`.
-- **Passive observers**: UI, tile, widget and overlay read `StateFlow<TimerStatus>` and dispatch through `TimerCommands` — no static service companion access from UI (enforced by `ArchitectureDependencyTest`).
+- **Passive observers**: UI, tile and widget read `StateFlow<TimerStatus>` and dispatch through `TimerCommands`; the overlay reads `OverlayPresentation` via the `BreakOverlay` port — no static service companion access from UI (enforced by `ArchitectureDependencyTest`).
 - **Pure engine**: `VisionTimerEngine` is pure Kotlin, takes `TimerRules` and an injectable `timeProvider`, and exposes state as `StateFlow`; side effects (persistence, notifications, overlay, sound) happen in controllers/adapters after transitions.
 - **Narrow ports**: `PreferencesRepository`, `SessionRepository`, `TimerCommands`, `TimerStateStore`/`TimerStateMutator` are boundary interfaces; internal policies are concrete objects.
-- **Manifest components preserved**: `VisionTimerService`, `BreakActivity`, `VisionTileService`, `VisionGlanceWidget`, `BootReceiver` and `ScreenStateReceiver` keep their class names/package for upgrade compatibility.
+- **Manifest components preserved**: `VisionTimerService`, `BreakActivity`, `VisionTileService`, `VisionGlanceWidget` and `BootReceiver` keep their class names/package for upgrade compatibility.
 
 ### VisionTimerEngine — Pure State Machine
 
@@ -112,14 +113,14 @@ TimerStateMutator → AppContainer.timerStateStore (StateFlow<TimerStatus>)
 
 - **Snapshot**: `SessionSnapshot(status, isSessionActive, bootCount, screenOffAtMs, shortBreaksSinceLongBreak, lastShortIdeaId, lastLongIdeaId)`, encoded as v3 pipe format by `SessionSnapshotCodec`.
 - **Load**: `DataStoreSessionStore.load(currentBootCount, nowElapsedMs)` validates boot identity and clock-restart bounds; invalid snapshots return `null`.
-- **Save/Clear**: serialized through `SessionWriteLane`; cleared on `STOP`, boot change, package replace or clock-restart validation failure.
+- **Save/Clear**: serialized through `SessionWriteLane`; explicitly cleared on `STOP` and by `BootReceiver` on boot/package-replace. Load validation rejects invalid/clock-restart snapshots by returning `null`; it does not itself overwrite the stored key.
 - **Storage**: DataStore `vision_session`; preferences live in separate `vision_preferences` DataStore.
 
 ### OverlayManager — Break Blocker
 
-- **Gate**: `Settings.canDrawOverlays(context)` — requires `SYSTEM_ALERT_WINDOW`.
-- **Show/Update/Dismiss**: renders `BreakScreenContent` with shared presentation state; updates countdown on state/tick changes; dismisses on break completion, snooze, or permission loss/lock.
-- **Lifecycle**: created with the service; WindowManager calls stay on main thread.
+- **Composition**: `OverlayManager` implements the `BreakOverlay` port using `OverlayStatusAdapter` (immutable `OverlayPresentation` state) and `OverlayWindowHost` (WindowManager attach/update/detach). Content View creation comes from an injected `OverlayViewFactory` wired to `ui/overlay/BreakOverlayView.kt`.
+- **Gate**: `Settings.canDrawOverlays(context)` — requires `SYSTEM_ALERT_WINDOW`; while the keyguard is locked the controller/delivery chooses the full-screen notification instead.
+- **Show/Update/Dismiss**: updates countdown on state/tick changes; dismisses on break completion, snooze, controller stop/destroy, or stale-window/permission-loss configuration failures.
 
 ---
 
@@ -128,7 +129,7 @@ TimerStateMutator → AppContainer.timerStateStore (StateFlow<TimerStatus>)
 | Store | File | Scope | Contents | Retention |
 |---|---|---|---|---|
 | **Preferences** | `vision_preferences` (DataStore) | App-wide, survives backup/restore | All user settings (durations, modes, theme, sound, vibration, start-on-boot, long breaks, suggestions) | Indefinite |
-| **Session** | `vision_session` (DataStore) | Per-boot | `SessionSnapshot` v3: status, break kind/idea IDs, long-break counter, bootCount, screenOffAtMs | Cleared on boot change, package replace, or invalid restore |
+| **Session** | `vision_session` (DataStore) | Per-boot | `SessionSnapshot` v3: status, break kind/idea IDs, long-break counter, bootCount, screenOffAtMs | Cleared on STOP and boot/package-replace; invalid loads return null |
 | **Boot Count** | `Settings.Global.BOOT_COUNT` read via `data/session/BootCount.kt` (`-1` if unavailable) | Per-boot | System boot counter scoping the saved snapshot | System-managed |
 
 **Clock-restart detection** (`DataStoreSessionStore.load`, exact bounds, no grace):

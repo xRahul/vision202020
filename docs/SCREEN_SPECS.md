@@ -233,7 +233,7 @@ flowchart TD
 - No boot/locale/timezone "full rebuild" trigger exists in code; `vision_widget_info.xml` sets `updatePeriodMillis=0` (no periodic system refresh). There is no `WidgetUpdater`/broadcast pipeline (`WidgetUpdater` does not exist in src)
 
 **Button actions:**
-- Widget button tap → `BreakActionPolicy.tapAction()`: in strict mode during `RestBreak` the button opens the break screen via `actionStartActivity(BreakLauncher.intent)`; otherwise Glance `WidgetToggleActionCallback.onAction` → `TimerCommands.toggle(context)` (in `Snoozed` the toggle resolves to `triggerBreak()`). There is NO `TOGGLE_TIMER` PendingIntent/action anywhere in code
+- Widget button tap → `BreakActionPolicy.tapAction()`: in strict mode during `RestBreak` the button opens the break screen via `actionStartActivity(container.appNavigation.breakIntent())`; otherwise Glance `WidgetToggleActionCallback.onAction` → `TimerCommands.toggle(context)` (in `Snoozed` the toggle resolves to `triggerBreak()`). There is NO `TOGGLE_TIMER` PendingIntent/action anywhere in code
 - Title-row tap (large size only, when the title row is shown) → `MainActivity` via `actionStartActivity`. The widget body itself has NO tap target (body tap is a no-op); there is NO `OPEN_MAIN` PendingIntent/action (zero hits in src) and nothing mirrors a tile long press (the tile has no long-press handling either)
 
 ---

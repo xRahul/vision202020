@@ -97,7 +97,7 @@ Actual entry point: `override suspend fun provideGlance(context: Context, id: Gl
 | `Idle` | One button → `WidgetToggleActionCallback` → `VisionTimerService.toggle()` | — | Title row only (large size, when shown) → `MainActivity` |
 | `Working` | One button → toggle callback (pause/resume label) | — | Title row only → `MainActivity` |
 | `RestBreak` (strict=false) | One button → toggle callback (service completes the break) | — | Title row only → `MainActivity` |
-| `RestBreak` (strict=true) | One button → `actionStartActivity(BreakLauncher.intent)` (opens break screen; must not skip) | — | Title row only → `MainActivity` |
+| `RestBreak` (strict=true) | One button → `actionStartActivity(container.appNavigation.breakIntent())` (opens break screen; must not skip) | — | Title row only → `MainActivity` |
 | `Snoozed` | One button → toggle callback | — | Title row only → `MainActivity` |
 
 **Error handling:** There is no recomposition "Error" text fallback in code. Prefs-read failures fall back to strict-default prefs (timeout + catch-emit); widget toggle denial shows a Toast (`notifyToggleDenied`).
@@ -137,23 +137,26 @@ Actual entry point: `override suspend fun provideGlance(context: Context, id: Gl
 
 ## 6. Overlay Contract
 
-**Component:** `OverlayManager` (system alert window)  
-**Entry point:** `showBreakOverlay(remainingSeconds, totalSeconds, strictMode, snoozeMinutes, appTheme, kind: BreakKind, ideaId: BreakIdeaId?, showSuggestion, onSkip, onSnooze)`
+**Component:** `BreakOverlay` port implemented by `OverlayManager` (`OverlayStatusAdapter` + `OverlayWindowHost`)
+**Entry point:** `showBreakOverlay(presentation: OverlayPresentation, onSkip: () -> Unit, onSnooze: () -> Unit)`
 
-### Parameters
+### Presentation fields (`OverlayPresentation`)
 
-| Param | Type | Description |
+| Field | Type | Description |
 |-------|------|-------------|
-| `remainingSec` | `Int` | Countdown seconds (updates via callback) |
-| `totalSec` | `Int` | Total break duration (for progress ring) |
-| `strictMode` | `Boolean` | If true, skip requires a 2 s hold; the snooze button is always shown (snooze is unconditional, including in strict mode) |
+| `remainingSeconds` | `Int` | Countdown seconds (updates via `updateCountdown`) |
+| `totalSeconds` | `Int` | Total break duration (for progress ring) |
+| `strictMode` | `Boolean` | If true, skip requires a 2 s hold; snooze is unconditional including strict mode |
 | `snoozeMinutes` | `Int` | Snooze minutes from pref (1–10, default 5) |
 | `appTheme` | `AppThemeMode` | `LIGHT` / `DARK` / `OLED_BLACK` |
 | `kind` | `BreakKind` | `SHORT`/`LONG`; selects long break heading, fallback copy, and `MM:SS` countdown |
 | `ideaId` | `BreakIdeaId?` | Stable typed catalog ID resolved to localized copy; null/unknown uses fallback |
 | `showSuggestion` | `Boolean` | Hides suggestion text when Break Suggestions is off |
-| `onSkip` | `() → Unit` | Callback → service `COMPLETE_BREAK(fromBreakUi=true)` (via `completeBreakGated`) |
-| `onSnooze` | `() → Unit` | Callback → service snooze using the `snoozeMinutes` pref (no minutes argument) |
+
+| Callback | Description |
+|----------|-------------|
+| `onSkip` | Dismisses overlay then invokes controller `completeBreakFromUiForDelivery()` (via `completeBreakGated(fromBreakUi=true)`) |
+| `onSnooze` | Dismisses overlay then invokes engine snooze using the `snoozeMinutes` pref (no minutes argument) |
 
 ### Lifecycle
 

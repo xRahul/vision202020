@@ -56,7 +56,7 @@ data class PersistedTimerState(
 
 - **Invariant**: `deadlineMs` is monotonic increasing in `elapsedRealtime()` space. It is set once at state entry and never modified until the next state transition.
 - **No drift**: Remaining time is always `deadlineMs - now`. If ticks are delayed, `now` advances, `remainingMs` shrinks accordingly, and the transition fires at the correct absolute instant.
-- **Process death survival**: On restart, `DataStoreSessionStore.load()` restores the persisted `TimerStatus` deadlines. The first tick computes `remainingMs` correctly regardless of how long the process was dead.
+- **Process death survival**: On restart, `DataStoreSessionStore.load(bootCount, nowElapsedMs)` restores the persisted `TimerStatus` deadlines. The first tick computes `remainingMs` correctly regardless of how long the process was dead.
 
 ### Edge Cases
 
@@ -78,7 +78,7 @@ data class PersistedTimerState(
 | Failure | Impact | Mitigation |
 |---------|--------|------------|
 | `elapsedRealtime()` wraps (≈24.8 days) | `deadlineMs - now` incorrect | Device uptime rarely exceeds wrap; not handled |
-| Persisted snapshot corrupted/implausible | Timer fires at wrong time | Validation on load (`DataStoreSessionStore.load()`): current bootCount `-1` ⇒ `null` always (nothing restores); boot-count mismatch, future `screenOffAtMs`, or exact future-anchor bounds (no grace; Working deadline bound only when `pauseReason == NONE`) ⇒ discard |
+| Persisted snapshot corrupted/implausible | Timer fires at wrong time | Validation on load (`DataStoreSessionStore.load(bootCount, nowElapsedMs)`): current bootCount `-1` ⇒ `null` always (nothing restores); boot-count mismatch, future `screenOffAtMs`, or exact future-anchor bounds (no grace; Working deadline bound only when `pauseReason == NONE`) ⇒ discard |
 | Ticker not scheduled | Timer stops | Foreground-service coroutine ticker (`delay(1000)`); the app schedules no AlarmManager alarms |
 
 ---
@@ -205,7 +205,7 @@ enum class PauseReason { SCREEN_OFF, MANUAL }
 
 ### Algorithm Overview
 
-On app start (including after process death), `DataStoreSessionStore.load()` validates the persisted session against the current boot. The boot count comes from `Settings.Global.BOOT_COUNT` (`data/session/BootCount.kt`, `-1` if unavailable). The algorithm discards stale sessions that cannot be trusted due to clock restart or boot mismatch.
+On app start (including after process death), `DataStoreSessionStore.load(bootCount, nowElapsedMs)` validates the persisted session against the current boot. The boot count comes from `Settings.Global.BOOT_COUNT` (`data/session/BootCount.kt`, `-1` if unavailable). The algorithm discards stale sessions that cannot be trusted due to clock restart or boot mismatch.
 
 Rules (`data/session/DataStoreSessionStore.kt`), in order:
 0. **Current bootCount unavailable**: if the current boot count is `-1`, `load()` returns `null` unconditionally — NOTHING ever restores (fail-safe; no heuristic fallback, not even when the saved count is also `-1`).
@@ -217,83 +217,44 @@ Rules (`data/session/DataStoreSessionStore.kt`), in order:
 ### Pseudocode
 
 ```kotlin
-data class BootInfo(
-    val bootCount: Int,        // Settings.Global.BOOT_COUNT via BootCount.kt (-1 if unavailable)
-    val bootTimeMs: Long       // unused by DataStoreSessionStore.load(); kept for context only
-)
-
-data class SessionSnapshot(
-    val timerState: PersistedTimerState,
-    val savedBootCount: Int,
-    val savedBootTimeMs: Long,
-    val savedAtMs: Long        // System.currentTimeMillis() when saved
-)
-
-fun loadSession(): TimerState? {
-    val snapshot = DataStoreSessionStore.readSnapshot()
-    if (snapshot == null) return null
-
-    val currentBoot = getCurrentBootInfo()
-    val nowElapsed = SystemClock.elapsedRealtime()
-    val nowWall = System.currentTimeMillis()
-
+// Actual SessionRepository.load contract implemented by DataStoreSessionStore:
+// decode SessionSnapshotCodec v3 first, then reject by boot count / nowElapsed bounds.
+override suspend fun load(currentBootCount: Int, nowElapsedMs: Long): SessionSnapshot? {
     // Rule 0: current boot count unavailable (-1) => null always, nothing ever restores
-    if (currentBoot.bootCount == -1) return null
+    if (currentBootCount == -1) return null
+    val raw = dataStore.data.first()[Keys.SESSION]
+    val snapshot = SessionSnapshotCodec.decode(raw) ?: return null
 
-    // Rule 1: Boot count mismatch (definite different boot)
-    if (snapshot.savedBootCount != currentBoot.bootCount) {
-        return null
-    }
+    // Rule 1: boot count mismatch (definite different boot)
+    if (snapshot.bootCount != currentBootCount) return null
 
-    // Rule 2: Future screen-off time = clock restarted / corrupt
-    if (snapshot.screenOffAtMs > nowElapsed) {
-        return null
-    }
+    // Rule 2: future screen-off time = clock restarted / corrupt
+    if (snapshot.screenOffAtMs > nowElapsedMs) return null
 
-    // Rule 3: Exact future anchors, NO grace (Working bound only when pauseReason == NONE;
+    // Rule 3: exact future anchors, NO grace (Working bound only when pauseReason == NONE;
     // paused Working deadline is stale/unchecked). No 1h/24h checks exist.
-    if (futureAnchorImplausible(snapshot.timerState, nowElapsed)) {
-        return null
+    when (val status = snapshot.status) {
+        is TimerStatus.Working -> if (status.pauseReason == PauseReason.NONE &&
+            status.deadlineTimestampMs > nowElapsedMs + status.totalSeconds * 1000L
+        ) return null
+        is TimerStatus.Snoozed -> if (status.deadlineTimestampMs > nowElapsedMs + status.totalSeconds * 1000L) return null
+        is TimerStatus.RestBreak -> if (status.breakStartedTimestampMs > nowElapsedMs) return null
+        is TimerStatus.Idle -> Unit
     }
-
-    // Valid: restore state, recompute remaining from deadline
-    return restoreTimerState(snapshot.timerState, nowElapsed)
+    return snapshot
 }
 
-fun getCurrentBootInfo(): BootInfo {
-    val bootCount = try {
-        Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
-    } catch (e: SecurityException) {
-        -1 // ROM restricts BOOT_COUNT; treated as unavailable (BootCount.kt)
-    }
-    return BootInfo(bootCount, bootTimeMs = 0L)
-}
+// Boot count comes from data/session/BootCount.kt (Settings.Global.BOOT_COUNT, -1 if unavailable).
+fun loadSession(): SessionSnapshot? = sessionRepository.load(
+    currentBootCount = currentBootCount(),
+    nowElapsedMs = elapsedRealtime()
+)
 
-fun restoreTimerState(persisted: PersistedTimerState, nowElapsed: Long): TimerState {
-    val remainingMs = persisted.deadlineMs - nowElapsed
-    return when (persisted.stateType) {
-        StateType.WORKING -> Working(
-            deadlineMs = persisted.deadlineMs,
-            startedAtMs = persisted.startedAtMs,
-            workAccumulatorMs = persisted.workAccumulatorMs,
-            pauseReason = persisted.pauseReason,
-            screenOffAtMs = persisted.screenOffAtMs
-        )
-        StateType.REST_BREAK -> RestBreak(/* similar */)
-        StateType.SNOOZED -> Snoozed(/* similar */)
-        StateType.PAUSED -> Paused(/* similar */)
+// SnapshotWriter builds SessionSnapshot from engine fields and persists on the single write lane:
+fun saveSession(snapshot: SessionSnapshot) {
+    applicationScope.launch(SessionWriteLane.dispatcher) {
+        runCatchingCancellable { sessionRepository.save(snapshot) }
     }
-}
-
-// Persist on every state change
-fun saveSession(state: TimerState) {
-    val snapshot = SessionSnapshot(
-        timerState = toPersisted(state),
-        savedBootCount = getCurrentBootInfo().bootCount,
-        savedBootTimeMs = getCurrentBootInfo().bootTimeMs,
-        savedAtMs = System.currentTimeMillis()
-    )
-    DataStoreSessionStore.writeSnapshot(snapshot)
 }
 ```
 
@@ -409,15 +370,13 @@ fun updatePreferences(
     }
 }
 
-// Preference change listener (SharedPreferences.OnSharedPreferenceChangeListener)
-fun onPreferenceChanged(key: String) {
-    val currentState = DataStoreSessionStore.load() ?: return
-    val oldPrefs = loadOldPreferences() // Cached before change
-    val newPrefs = loadCurrentPreferences()
-
-    val newState = updatePreferences(currentState, oldPrefs, newPrefs)
-    DataStoreSessionStore.save(newState)
-    // Notify UI; no ticker reschedule exists/needed — tickSecond() recomputes from deadline each tick
+// Preference collector in TimerSessionController (preferencesRepository.preferencesFlow.collect)
+fun onPreferencesChanged(newRules: TimerRules) {
+    val snapshotChanged = engine.updateRules(newRules)
+    if (snapshotChanged && engine.isSessionActive) {
+        snapshotWriter.save(engine.state.value)
+    }
+    // Notify UI/delivery as needed; no ticker reschedule exists/needed — tickSecond() recomputes from deadline each tick
 }
 ```
 
