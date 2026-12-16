@@ -30,11 +30,12 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      pull-requests: write
       actions: write
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] token needed for tag push
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] token needed for release branch/tag push
         with:
           fetch-depth: 0
 
@@ -78,6 +79,7 @@ jobs:
           MODE=fresh
           TAG_NAME="$NEW_TAG"
           VERSION_CODE=""
+          BRANCH="release/$NEW_TAG"
 
           # Orphan resume: latest tag points at origin/main HEAD but was
           # never published (tagged push succeeded, dispatch did not).
@@ -100,6 +102,7 @@ jobs:
             VERSION="${LATEST_TAG#v}"
             VERSION_CODE=$(sed -n 's/^versionCode=//p' version.properties | tr -d '\r')
             RELEASE_SHA="$HEAD_SHA"
+            BRANCH=""
             echo "INFO: resuming unpublished tag $TAG_NAME at $HEAD_SHA (skip bump, re-verify, dispatch)."
           fi
 
@@ -125,53 +128,53 @@ jobs:
             TAG_NAME="$NEW_TAG"
             VERSION_CODE="$CAND_CODE"
             RELEASE_SHA="$CAND_SHA"
+            BRANCH=""
             echo "INFO: resuming unpublished remote tag $TAG_NAME at $CAND_SHA (skip bump, re-verify, dispatch)."
           fi
 
           if [ "$MODE" != resume ]; then
-          if git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null; then
-            echo "ERROR: tag $NEW_TAG already exists; refusing to move it." >&2
-            exit 1
-          fi
+            if git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null; then
+              echo "ERROR: tag $NEW_TAG already exists; refusing to move it." >&2
+              exit 1
+            fi
+            if [ -n "$(git ls-remote --heads origin "refs/heads/$BRANCH")" ]; then
+              echo "ERROR: release branch $BRANCH already exists on origin; remove it or finish its PR before retrying." >&2
+              exit 1
+            fi
+            GIT_COUNT=$(git rev-list --count HEAD)
+            VERSION_CODE=$((GIT_COUNT + 1))
 
-          GIT_COUNT=$(git rev-list --count HEAD)
-          VERSION_CODE=$((GIT_COUNT + 1))
+            printf 'versionCode=%s\nversionName=%s\n' "$VERSION_CODE" "$VERSION" > version.properties
 
-          printf 'versionCode=%s\nversionName=%s\n' "$VERSION_CODE" "$VERSION" > version.properties
+            mkdir -p fastlane/metadata/android/en-US/changelogs
+            PREV_TAG=$(git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" 2>/dev/null || true)
+            CHANGELOG="fastlane/metadata/android/en-US/changelogs/${VERSION_CODE}.txt"
+            if [ -n "$PREV_TAG" ]; then
+              git log --no-merges --pretty='%s' "$PREV_TAG..HEAD" \
+                | grep -E '^(feat|fix|perf)(\([^)]*\))?: ' \
+                | sed -E 's/^(feat|fix|perf)(\([^)]*\))?: /- /' \
+                > "$CHANGELOG" || true
+            fi
+            if [ ! -s "$CHANGELOG" ]; then
+              printf -- '- Maintenance release.\n' > "$CHANGELOG"
+            fi
+            python3 -c "import sys; p = sys.argv[1]; t = open(p, encoding='utf-8').read()[:500]; open(p, 'w', encoding='utf-8').write(t)" "$CHANGELOG"
 
-          mkdir -p fastlane/metadata/android/en-US/changelogs
-          PREV_TAG=$(git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" 2>/dev/null || true)
-          CHANGELOG="fastlane/metadata/android/en-US/changelogs/${VERSION_CODE}.txt"
-          if [ -n "$PREV_TAG" ]; then
-            git log --no-merges --pretty='%s' "$PREV_TAG..HEAD" \
-              | grep -E '^(feat|fix|perf)(\([^)]*\))?: ' \
-              | sed -E 's/^(feat|fix|perf)(\([^)]*\))?: /- /' \
-              > "$CHANGELOG" || true
-          fi
-          if [ ! -s "$CHANGELOG" ]; then
-            printf -- '- Maintenance release.\n' > "$CHANGELOG"
-          fi
-          python3 -c "import sys; p = sys.argv[1]; t = open(p, encoding='utf-8').read()[:500]; open(p, 'w', encoding='utf-8').write(t)" "$CHANGELOG"
+            git add version.properties "$CHANGELOG"
+            git commit -m "chore(release): bump version to $NEW_TAG [skip ci]"
 
-          git add version.properties "$CHANGELOG"
-          git commit -m "chore(release): bump version to $NEW_TAG [skip ci]"
+            RELEASE_SHA=$(git rev-parse HEAD)
 
-          RELEASE_SHA=$(git rev-parse HEAD)
-
-          if [ ! -f "metadata/in.rahulja.vision202020.yml" ]; then
-            echo "ERROR: metadata/in.rahulja.vision202020.yml missing; refusing to release without an F-Droid recipe pin." >&2
-            exit 1
-          fi
-          python3 scripts/update_fdroid_metadata.py "$VERSION" "$VERSION_CODE" "$RELEASE_SHA"
-          git add metadata/in.rahulja.vision202020.yml
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(fdroid): pin recipe to $RELEASE_SHA [skip ci]"
-          fi
-
-          # Tag locally only; nothing is pushed until the verified build passes.
-          TAG_SHA=$(git rev-parse HEAD)
-          git tag -a "$NEW_TAG" -m "Release $NEW_TAG" "$TAG_SHA"
-          TAG_NAME="$NEW_TAG"
+            if [ ! -f "metadata/in.rahulja.vision202020.yml" ]; then
+              echo "ERROR: metadata/in.rahulja.vision202020.yml missing; refusing to release without an F-Droid recipe pin." >&2
+              exit 1
+            fi
+            python3 scripts/update_fdroid_metadata.py "$VERSION" "$VERSION_CODE" "$RELEASE_SHA"
+            git add metadata/in.rahulja.vision202020.yml
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(fdroid): pin recipe to $RELEASE_SHA [skip ci]"
+            fi
+            # Current branch release/vX will open a PR. Main is never pushed directly; the tag points at the merged main commit.
           fi
 
           case "$VERSION_CODE" in
@@ -188,6 +191,7 @@ jobs:
             echo "version_code=$VERSION_CODE"
             echo "release_sha=$RELEASE_SHA"
             echo "mode=$MODE"
+            echo "branch=$BRANCH"
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
@@ -263,17 +267,86 @@ jobs:
       - name: Generate SBOM
         run: ./gradlew cyclonedxBom
 
-      # Pushes made with GITHUB_TOKEN do not trigger new workflow runs
-      # (GitHub anti-recursion), so the tag push below starts no build on
-      # its own; the explicit dispatch after it is the only tag trigger.
-      # In resume mode the atomic push already happened in an earlier run.
-      - name: Push Release Commits and Tag
+      - name: Open Release PR
+        id: publish
+        if: steps.versioning.outputs.mode != 'resume'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.versioning.outputs.branch }}
+          TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
+          VERSION_CODE: ${{ steps.versioning.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          git push origin "HEAD:refs/heads/$BRANCH"
+          PR_URL=$(gh pr create --base main --head "$BRANCH" \
+            --title "chore(release): $TAG_NAME" \
+            --body "Automated release preparation for $TAG_NAME (versionCode $VERSION_CODE): version bump, changelog, and F-Droid recipe pin.")
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch PR Checks and Merge
+        id: merge
+        if: steps.versioning.outputs.mode != 'resume'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.versioning.outputs.branch }}
+          PR_URL: ${{ steps.publish.outputs.pr_url }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run dependency-review.yml --ref "$BRANCH"
+          gh workflow run gitleaks.yml --ref "$BRANCH"
+          gh workflow run osv.yml --ref "$BRANCH"
+
+          REQUIRED=("Build, Test & Lint" "Review dependency changes" "Gitleaks" "OSV-Scanner")
+          for attempt in $(seq 1 120); do
+            ALL_DONE=1
+            for name in "${REQUIRED[@]}"; do
+              LINE=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
+                --jq "([.check_runs[] | select(.name == \"$name\")] | sort_by(.started_at) | last) | if . == null then \"missing\t\" else \"\(.status)\t\(.conclusion // \"\")\" end")
+              STATUS=$(printf '%s' "$LINE" | cut -f1)
+              CONCLUSION=$(printf '%s' "$LINE" | cut -f2)
+              if [ -z "$STATUS" ] || [ "$STATUS" != "completed" ]; then
+                ALL_DONE=0
+              elif [ "$CONCLUSION" != "success" ] && [ "$CONCLUSION" != "neutral" ] && [ "$CONCLUSION" != "skipped" ]; then
+                echo "ERROR: required check '$name' failed: $CONCLUSION" >&2
+                exit 1
+              fi
+            done
+            if [ "$ALL_DONE" = "1" ]; then
+              echo "INFO: all required checks passed on $SHA"
+              break
+            fi
+            if [ "$attempt" -eq 120 ]; then
+              echo "ERROR: required checks did not complete within 20 minutes" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+          gh pr merge "$PR_URL" --merge --delete-branch --subject "chore(release): merge $TAG_NAME"
+          MERGE_SHA=$(gh pr view "$PR_URL" --json mergeCommit --jq '.mergeCommit.oid // empty')
+          if [ -z "$MERGE_SHA" ]; then
+            echo "ERROR: merge commit unavailable after merging $PR_URL" >&2
+            exit 1
+          fi
+          echo "merge_sha=$MERGE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Push Release Tag
         if: steps.versioning.outputs.mode != 'resume'
         env:
           TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
+          MERGE_SHA: ${{ steps.merge.outputs.merge_sha }}
         run: |
           set -euo pipefail
-          git push --atomic origin main "refs/tags/$TAG_NAME"
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$MERGE_SHA" origin/main; then
+            echo "ERROR: merged PR commit $MERGE_SHA is not on origin/main; refusing to tag." >&2
+            exit 1
+          fi
+          git tag -a "$TAG_NAME" -m "Release $TAG_NAME" "$MERGE_SHA"
+          git push origin "refs/tags/$TAG_NAME"
 
       - name: Dispatch Tag Build
         env:

@@ -262,7 +262,7 @@ Clamped at read **and** write via `PreferenceLimits`.
 | `instrumented.yml` | push/PR (app/gradle changes) | AVD (API 35), `connectedDebugAndroidTest` (retries once) |
 | `codeql.yml` | push/PR/schedule | `./gradlew assembleDebug --no-build-cache` (cache hit skips compile → CodeQL fails) |
 | `scorecard.yml` | schedule/push/branch protection | OSSF Scorecard action (permissions on job, not workflow) |
-| `release.yml` | tag `v*` / workflow_dispatch | Version bump → commit `version.properties` + changelog → F-Droid metadata update → **keystore from secrets** → `assembleDebug assembleRelease lintDebug` → `apksigner verify` + SHA-256 match → CycloneDX BOM → cosign + attestation → push tag + GitHub Release |
+| `release.yml` | workflow_dispatch on main (`bump`) / tag `v*` | Prepare verifies build, signed APK and CycloneDX BOM on a `release/vX` branch → opens PR → dispatches required checks (also runnable on `workflow_dispatch`) → merges after checks pass → tags merged main commit → tag-only build posts signed APK, SHA-256, SBOM, cosign bundle, attestation and GitHub Release; no direct main push |
 
 #### Required checks
 

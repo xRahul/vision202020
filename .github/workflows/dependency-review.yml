@@ -3,6 +3,7 @@ name: Dependency Review
 on:
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,3 +30,5 @@ jobs:
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+          base-ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.base_ref }}
+          head-ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || github.head_ref }}
