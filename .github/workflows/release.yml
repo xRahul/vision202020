@@ -35,9 +35,10 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] token needed for release branch/tag push
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
@@ -46,6 +47,7 @@ jobs:
         env:
           BUMP: ${{ github.event.inputs.bump }}
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -133,6 +135,10 @@ jobs:
           fi
 
           if [ "$MODE" != resume ]; then
+            if [ -z "${RELEASE_TOKEN:-}" ]; then
+              echo "ERROR: RELEASE_TOKEN repository secret is missing; configure a fine-grained PAT with Contents write, Pull requests write, and Checks read access so the release PR triggers required pull_request checks." >&2
+              exit 1
+            fi
             if git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null; then
               echo "ERROR: tag $NEW_TAG already exists; refusing to move it." >&2
               exit 1
@@ -161,7 +167,7 @@ jobs:
             python3 -c "import sys; p = sys.argv[1]; t = open(p, encoding='utf-8').read()[:500]; open(p, 'w', encoding='utf-8').write(t)" "$CHANGELOG"
 
             git add version.properties "$CHANGELOG"
-            git commit -m "chore(release): bump version to $NEW_TAG [skip ci]"
+            git commit -m "chore(release): bump version to $NEW_TAG"
 
             RELEASE_SHA=$(git rev-parse HEAD)
 
@@ -172,7 +178,7 @@ jobs:
             python3 scripts/update_fdroid_metadata.py "$VERSION" "$VERSION_CODE" "$RELEASE_SHA"
             git add metadata/in.rahulja.vision202020.yml
             if ! git diff --cached --quiet; then
-              git commit -m "chore(fdroid): pin recipe to $RELEASE_SHA [skip ci]"
+              git commit -m "chore(fdroid): pin recipe to $RELEASE_SHA"
             fi
             # Current branch release/vX will open a PR. Main is never pushed directly; the tag points at the merged main commit.
           fi
@@ -271,13 +277,19 @@ jobs:
         id: publish
         if: steps.versioning.outputs.mode != 'resume'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          REPO: ${{ github.repository }}
           BRANCH: ${{ steps.versioning.outputs.branch }}
           TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
           VERSION_CODE: ${{ steps.versioning.outputs.version_code }}
         run: |
           set -euo pipefail
-          git push origin "HEAD:refs/heads/$BRANCH"
+          if [ -z "${RELEASE_TOKEN:-}" ]; then
+            echo "ERROR: RELEASE_TOKEN repository secret is missing; refusing to open a release PR that cannot trigger required checks (needs Contents write, Pull requests write, Checks read)." >&2
+            exit 1
+          fi
+          git push "https://x-access-token:${RELEASE_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$BRANCH"
           PR_URL=$(gh pr create --base main --head "$BRANCH" \
             --title "chore(release): $TAG_NAME" \
             --body "Automated release preparation for $TAG_NAME (versionCode $VERSION_CODE): version bump, changelog, and F-Droid recipe pin.")
@@ -287,7 +299,7 @@ jobs:
         id: merge
         if: steps.versioning.outputs.mode != 'resume'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ steps.versioning.outputs.branch }}
           TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
@@ -295,11 +307,6 @@ jobs:
         run: |
           set -euo pipefail
           SHA=$(git rev-parse HEAD)
-          gh workflow run ci.yml --ref "$BRANCH"
-          gh workflow run dependency-review.yml --ref "$BRANCH"
-          gh workflow run gitleaks.yml --ref "$BRANCH"
-          gh workflow run osv.yml --ref "$BRANCH"
-
           REQUIRED=("Build, Test & Lint" "Review dependency changes" "Gitleaks" "OSV-Scanner")
           for attempt in $(seq 1 120); do
             ALL_DONE=1
@@ -326,17 +333,23 @@ jobs:
             sleep 10
           done
 
-          gh pr merge "$PR_URL" --merge --delete-branch --subject "chore(release): merge $TAG_NAME"
-          MERGE_SHA=$(gh pr view "$PR_URL" --json mergeCommit --jq '.mergeCommit.oid // empty')
+          PR_NUMBER=$(gh pr view "$PR_URL" --json number --jq .number)
+          MERGE_SHA=$(gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" \
+            -f merge_method=merge \
+            -f commit_title="chore(release): merge $TAG_NAME" \
+            --jq .sha)
           if [ -z "$MERGE_SHA" ]; then
             echo "ERROR: merge commit unavailable after merging $PR_URL" >&2
             exit 1
           fi
+          gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" >/dev/null || true
           echo "merge_sha=$MERGE_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Push Release Tag
         if: steps.versioning.outputs.mode != 'resume'
         env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG_NAME: ${{ steps.versioning.outputs.tag_name }}
           MERGE_SHA: ${{ steps.merge.outputs.merge_sha }}
         run: |
@@ -347,7 +360,9 @@ jobs:
             exit 1
           fi
           git tag -a "$TAG_NAME" -m "Release $TAG_NAME" "$MERGE_SHA"
-          git push origin "refs/tags/$TAG_NAME"
+          # GITHUB_TOKEN push does not trigger tag workflows (anti-recursion);
+          # the explicit workflow dispatch below starts the single tag build.
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" "refs/tags/$TAG_NAME"
 
       - name: Dispatch Tag Build
         env:
