@@ -136,7 +136,7 @@ jobs:
 
           if [ "$MODE" != resume ]; then
             if [ -z "${RELEASE_TOKEN:-}" ]; then
-              echo "ERROR: RELEASE_TOKEN repository secret is missing; configure a fine-grained PAT with Contents write, Pull requests write, and Checks read access so the release PR triggers required pull_request checks." >&2
+              echo "ERROR: RELEASE_TOKEN repository secret is missing; configure a fine-grained PAT with Contents write, Pull requests write, and Actions read access so the release PR triggers required pull_request checks." >&2
               exit 1
             fi
             if git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null; then
@@ -286,7 +286,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${RELEASE_TOKEN:-}" ]; then
-            echo "ERROR: RELEASE_TOKEN repository secret is missing; refusing to open a release PR that cannot trigger required checks (needs Contents write, Pull requests write, Checks read)." >&2
+            echo "ERROR: RELEASE_TOKEN repository secret is missing; refusing to open a release PR that cannot trigger required checks (needs Contents write, Pull requests write, Actions read)." >&2
             exit 1
           fi
           git push "https://x-access-token:${RELEASE_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$BRANCH"
@@ -308,11 +308,21 @@ jobs:
           set -euo pipefail
           SHA=$(git rev-parse HEAD)
           REQUIRED=("Build, Test & Lint" "Review dependency changes" "Gitleaks" "OSV-Scanner")
+          # Fine-grained PATs have no Checks permission; poll the GitHub Actions jobs for this head SHA instead.
+          JOBS_FILE=$(mktemp)
+          trap 'rm -f "$JOBS_FILE"' EXIT
           for attempt in $(seq 1 120); do
             ALL_DONE=1
+            : > "$JOBS_FILE"
+            RUN_IDS=$(gh api --paginate --slurp "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
+              | jq -r '.[].workflow_runs[].id')
+            while read -r RUN_ID; do
+              [ -n "$RUN_ID" ] || continue
+              gh api --paginate --slurp "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+                | jq -c '.[].jobs[]' >> "$JOBS_FILE"
+            done < <(printf '%s\n' "$RUN_IDS")
             for name in "${REQUIRED[@]}"; do
-              LINE=$(gh api --paginate --slurp "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-                | jq -r --arg name "$name" '([.[].check_runs[] | select(.name == $name)] | sort_by(.started_at) | last) | if . == null then "missing\t" else "\(.status)\t\(.conclusion // "")" end')
+              LINE=$(jq -rs --arg name "$name" '([.[] | select(.name == $name)] | sort_by(.started_at) | last) | if . == null then "missing\t" else "\(.status)\t\(.conclusion // "")" end' "$JOBS_FILE")
               STATUS=$(printf '%s' "$LINE" | cut -f1)
               CONCLUSION=$(printf '%s' "$LINE" | cut -f2)
               if [ -z "$STATUS" ] || [ "$STATUS" != "completed" ]; then

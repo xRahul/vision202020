@@ -262,7 +262,7 @@ Clamped at read **and** write via `PreferenceLimits`.
 | `instrumented.yml` | push/PR (app/gradle changes) | AVD (API 35), `connectedDebugAndroidTest` (retries once) |
 | `codeql.yml` | push/PR/schedule | `./gradlew assembleDebug --no-build-cache` (cache hit skips compile → CodeQL fails) |
 | `scorecard.yml` | schedule/push/branch protection | OSSF Scorecard action (permissions on job, not workflow) |
-| `release.yml` | workflow_dispatch on main (`bump`) / tag `v*` | Prepare verifies build, signed APK and CycloneDX BOM on a `release/vX` branch, pushes it and opens the PR using the `RELEASE_TOKEN` repository secret (fine-grained PAT: Contents write for branch push/delete, Pull requests write for PR create/merge, Checks read for polling check runs; required so the PR triggers `pull_request` required checks under the ruleset) → merges after checks pass → tags merged main commit → tag-only build posts signed APK, SHA-256, SBOM, cosign bundle, attestation and GitHub Release, then dispatches Store Metadata Validation; no direct main push |
+| `release.yml` | workflow_dispatch on main (`bump`) / tag `v*` | Prepare verifies build, signed APK and CycloneDX BOM on a `release/vX` branch, pushes it and opens the PR using the `RELEASE_TOKEN` repository secret (fine-grained PAT: Contents write for branch push/delete, Pull requests write for PR create/merge, Actions read for polling required workflow jobs (fine-grained PATs lack a Checks permission); required so the PR triggers `pull_request` required checks under the ruleset) → merges after checks pass → tags merged main commit → tag-only build posts signed APK, SHA-256, SBOM, cosign bundle, attestation and GitHub Release, then dispatches Store Metadata Validation; no direct main push |
 
 #### Required checks
 
