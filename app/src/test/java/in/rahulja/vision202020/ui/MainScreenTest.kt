@@ -9,8 +9,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.ui.main.MainScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import org.junit.Assert.assertEquals

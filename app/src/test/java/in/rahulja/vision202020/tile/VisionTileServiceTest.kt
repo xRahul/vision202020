@@ -1,12 +1,12 @@
 package `in`.rahulja.vision202020.tile
-
 import android.content.Context
 import android.content.Intent
 import android.service.quicksettings.Tile
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.domain.PauseReason
-import `in`.rahulja.vision202020.domain.TimerStatus
-import `in`.rahulja.vision202020.service.VisionTimerService
+import `in`.rahulja.vision202020.VisionApplication
+import `in`.rahulja.vision202020.domain.timer.BreakKind
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.ui.breakui.BreakActivity
 import io.mockk.mockk
 import io.mockk.verify
@@ -24,6 +24,7 @@ import org.robolectric.annotation.Config
 class VisionTileServiceTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private val app: VisionApplication get() = context as VisionApplication
 
     @Test
     fun testTileStateMappingForIdle() {
@@ -106,7 +107,7 @@ class VisionTileServiceTest {
             remainingSeconds = 125,
             totalSeconds = 300,
             breakStartedTimestampMs = 1000L,
-            isLongBreak = true
+            kind = BreakKind.LONG
         )
         val (state, subtitle) = VisionTileService.mapStatusToTileState(context, status)
         assertEquals(Tile.STATE_ACTIVE, state)
@@ -132,7 +133,7 @@ class VisionTileServiceTest {
     private fun strictBreakTile(locked: Boolean): Triple<TestableTileService, MutableList<Intent>, MutableList<Boolean>> {
         val controller = Robolectric.buildService(TestableTileService::class.java)
         val tile = controller.create().startCommand(0, 1).get()
-        VisionTimerService.setTimerStateForTest(
+        app.container.timerStateMutator.updateStatus(
             TimerStatus.RestBreak(remainingSeconds = 15, totalSeconds = 20, breakStartedTimestampMs = 1000L)
         )
         val launched = mutableListOf<Intent>()
@@ -156,7 +157,7 @@ class VisionTileServiceTest {
         assertEquals(1, launched.size)
         assertEquals(BreakActivity::class.java.name, launched[0].component?.className)
         assertTrue("unlock must not be requested when unlocked", unlocked.isEmpty())
-        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
+        app.container.timerStateMutator.updateStatus(TimerStatus.Idle)
     }
 
     @Test
@@ -167,7 +168,7 @@ class VisionTileServiceTest {
 
         assertEquals(1, unlocked.size)
         assertNotNull(launched.singleOrNull())
-        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
+        app.container.timerStateMutator.updateStatus(TimerStatus.Idle)
     }
 
     @Test
@@ -178,6 +179,6 @@ class VisionTileServiceTest {
         tile.onClick()
 
         assertFalse(launched.any { it.component?.className == BreakActivity::class.java.name })
-        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
+        app.container.timerStateMutator.updateStatus(TimerStatus.Idle)
     }
 }

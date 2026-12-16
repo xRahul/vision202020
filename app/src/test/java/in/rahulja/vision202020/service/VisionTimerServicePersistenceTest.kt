@@ -7,11 +7,12 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.SessionStore
-import `in`.rahulja.vision202020.data.sessionDataStore
-import `in`.rahulja.vision202020.domain.PauseReason
-import `in`.rahulja.vision202020.domain.SessionSnapshot
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.VisionApplication
+import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
+import `in`.rahulja.vision202020.data.session.sessionDataStore
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -30,7 +31,8 @@ import org.robolectric.shadows.ShadowSystemClock
 class VisionTimerServicePersistenceTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val store = SessionStore(context.sessionDataStore)
+    private val app: VisionApplication get() = context as VisionApplication
+    private val store = DataStoreSessionStore(context.sessionDataStore)
 
     @Before
     fun setUp() {
@@ -39,7 +41,7 @@ class VisionTimerServicePersistenceTest {
         ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
         Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 1)
         runBlocking { store.clear() }
-        VisionTimerService.setTimerStateForTest(TimerStatus.Idle)
+        app.container.timerStateMutator.updateStatus(TimerStatus.Idle)
         ShadowSettings.setCanDrawOverlays(true)
     }
 
@@ -78,8 +80,8 @@ class VisionTimerServicePersistenceTest {
         val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
         controller.create().startCommand(0, 1)
         assertTrue(
-            "expected restored state, was ${VisionTimerService.timerStatus.value}",
-            awaitCondition { restored(VisionTimerService.timerStatus.value) }
+            "expected restored state, was ${app.container.timerStateStore.state.value}",
+            awaitCondition { restored(app.container.timerStateStore.state.value) }
         )
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse("service must stay alive for the restored session", shadowOf(controller.get()).isStoppedBySelf)

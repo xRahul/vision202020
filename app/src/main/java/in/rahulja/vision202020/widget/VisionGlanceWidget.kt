@@ -1,7 +1,6 @@
 package `in`.rahulja.vision202020.widget
 
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -37,15 +36,15 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import `in`.rahulja.vision202020.R
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.domain.TimerStatus
-import `in`.rahulja.vision202020.service.VisionTimerService
-import `in`.rahulja.vision202020.service.runCatchingCancellable
-import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
-import `in`.rahulja.vision202020.ui.main.MainActivity
-import `in`.rahulja.vision202020.ui.text.TimerStatusText
+import `in`.rahulja.vision202020.app.appContainer
+import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
+import `in`.rahulja.vision202020.domain.port.WidgetUpdater
+import `in`.rahulja.vision202020.domain.settings.STRICT_SAFE_PREFERENCES
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.domain.util.runCatchingCancellable
+import `in`.rahulja.vision202020.ui.text.TimerPresentation
 import `in`.rahulja.vision202020.ui.theme.VisionGlanceColorProviders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,30 +59,31 @@ class VisionGlanceWidget : GlanceAppWidget() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val prefsFlow = PreferencesRepositoryImpl(context.dataStore).preferencesFlow
+        val container = context.appContainer()
+        val prefsFlow = container.preferencesRepository.preferencesFlow
         // Read the real strict flag up front so the first composition never assumes non-strict.
         // Use first() with timeout to avoid blocking provideGlance indefinitely (ANR risk on slow DataStore).
         val initialPrefs = runCatchingCancellable<UserPreferences> {
-            withTimeoutOrNull(500L) { prefsFlow.first() } ?: UserPreferences(strictMode = true)
-        }.getOrDefault(UserPreferences(strictMode = true))
+            withTimeoutOrNull(500L) { prefsFlow.first() } ?: STRICT_SAFE_PREFERENCES
+        }.getOrDefault(STRICT_SAFE_PREFERENCES)
         // Composition needs a value: on read failure emit safe strict prefs (never non-strict defaults).
-        val safePrefsFlow = prefsFlow.catch { exception ->
-            if (exception is CancellationException) throw exception
+        val safePrefsFlow = prefsFlow.strictSafeOnError(onError = { exception ->
             Log.w(TAG, "Preferences read failed; using strict defaults", exception)
-            emit(UserPreferences(strictMode = true))
-        }
+        })
 
         // Hoisted out of composition (lint): sample at the service's widget-update interval
         // so in-composition collection cannot recompose on every 1s tick.
-        val sampledStatus = VisionTimerService.timerStatus.sample(VisionTimerService.WIDGET_UPDATE_INTERVAL_MS)
-        val initialStatus = VisionTimerService.timerStatus.value
+        val sampledStatus = container.timerStateStore.state.sample(WidgetUpdater.UPDATE_INTERVAL_MS)
+        val initialStatus = container.timerStateStore.state.value
         provideContent {
             val status by sampledStatus.collectAsState(initial = initialStatus)
             val prefs by safePrefsFlow.collectAsState(initial = initialPrefs)
             val strictMode = prefs.strictMode
             // Strict mode: a tap during a break must not skip, so it opens the break screen instead.
-            val buttonAction = if (strictMode && status is TimerStatus.RestBreak) {
-                actionStartActivity(BreakLauncher.intent(context))
+            val buttonAction = if (
+                BreakActionPolicy.tapAction(strictMode, status) == BreakActionPolicy.TapAction.OPEN_BREAK_SCREEN
+            ) {
+                actionStartActivity(container.appNavigation.breakIntent())
             } else {
                 actionRunCallback<WidgetToggleActionCallback>()
             }
@@ -102,7 +102,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
                     if (showTitleRow) {
                         Text(
                             text = context.getString(R.string.widget_title),
-                            modifier = GlanceModifier.clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+                            modifier = GlanceModifier.clickable(actionStartActivity(container.appNavigation.mainIntent())),
                             style = TextStyle(
                                 color = GlanceTheme.colors.onSurfaceVariant,
                                 fontSize = 12.sp,
@@ -112,7 +112,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
                         Spacer(modifier = GlanceModifier.height(4.dp))
                     }
                     Text(
-                        text = TimerStatusText.title(context, status),
+                        text = TimerPresentation.title(context, status),
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurface,
                             fontSize = 18.sp,
@@ -121,7 +121,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(8.dp))
                     Button(
-                        text = TimerStatusText.actionLabel(context, status, strictMode),
+                        text = TimerPresentation.actionLabel(context, status, strictMode),
                         onClick = buttonAction
                     )
                 }
@@ -138,7 +138,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
 
 class WidgetToggleActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        if (!VisionTimerService.toggle(context)) notifyToggleDenied(context)
+        if (!context.appContainer().timerCommands.toggle()) notifyToggleDenied(context)
     }
 }
 

@@ -16,10 +16,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.service.SoundAlertHelper
-import `in`.rahulja.vision202020.service.VisionTimerService
+import `in`.rahulja.vision202020.app.appContainer
+import `in`.rahulja.vision202020.ui.settings.SettingsActions
 import `in`.rahulja.vision202020.ui.settings.SettingsScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 
@@ -28,9 +26,14 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels(
         factoryProducer = {
             object : ViewModelProvider.Factory {
-                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T = MainViewModel(
-                    PreferencesRepositoryImpl(applicationContext.dataStore)
-                ) as T
+                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                    val container = appContainer()
+                    return MainViewModel(
+                        container.preferencesRepository,
+                        container.timerStateStore,
+                        container.timerCommands
+                    ) as T
+                }
             }
         }
     )
@@ -46,8 +49,9 @@ class MainActivity : ComponentActivity() {
         refreshPermissionStates()
 
         setContent {
-            val status by viewModel.timerStatus.collectAsStateWithLifecycle()
-            val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val status = uiState.status
+            val preferences = uiState.preferences
 
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
@@ -66,23 +70,25 @@ class MainActivity : ComponentActivity() {
                 if (isSettingsOpen) {
                     SettingsScreen(
                         preferences = preferences,
-                        onWorkDurationChanged = { viewModel.setWorkDuration(it) },
-                        onRestDurationChanged = { viewModel.setRestDuration(it) },
-                        onNaturalBreakChanged = { viewModel.setNaturalBreakMinutes(it) },
-                        onSnoozeChanged = { viewModel.setSnoozeMinutes(it) },
-                        onEnforcementModeChanged = { viewModel.setEnforcementMode(it) },
-                        onStrictModeChanged = { viewModel.setStrictMode(it) },
-                        onSoundChanged = { viewModel.setSoundEnabled(it) },
-                        onVibrationIntensityChanged = { viewModel.setVibrationIntensity(it) },
-                        onVibrationPreview = { SoundAlertHelper.previewVibration(this, it) },
-                        onStartOnBootChanged = { viewModel.setStartOnBoot(it) },
-                        onLongBreaksEnabledChanged = { viewModel.setLongBreaksEnabled(it) },
-                        onLongBreakIntervalChanged = { viewModel.setLongBreakIntervalCycles(it) },
-                        onLongBreakDurationChanged = { viewModel.setLongBreakDurationMinutes(it) },
-                        onBreakSuggestionsChanged = { viewModel.setBreakSuggestionsEnabled(it) },
-                        onAppThemeChanged = { viewModel.setAppTheme(it) },
-                        onBack = { isSettingsOpen = false },
-                        preferencesErrorEvents = viewModel.preferencesErrorEvents
+                        actions = SettingsActions(
+                            onWorkDurationChanged = { viewModel.setWorkDuration(it) },
+                            onRestDurationChanged = { viewModel.setRestDuration(it) },
+                            onNaturalBreakChanged = { viewModel.setNaturalBreakMinutes(it) },
+                            onSnoozeChanged = { viewModel.setSnoozeMinutes(it) },
+                            onEnforcementModeChanged = { viewModel.setEnforcementMode(it) },
+                            onStrictModeChanged = { viewModel.setStrictMode(it) },
+                            onSoundChanged = { viewModel.setSoundEnabled(it) },
+                            onVibrationIntensityChanged = { viewModel.setVibrationIntensity(it) },
+                            onVibrationPreview = { appContainer().previewVibration(it) },
+                            onStartOnBootChanged = { viewModel.setStartOnBoot(it) },
+                            onLongBreaksEnabledChanged = { viewModel.setLongBreaksEnabled(it) },
+                            onLongBreakIntervalChanged = { viewModel.setLongBreakIntervalCycles(it) },
+                            onLongBreakDurationChanged = { viewModel.setLongBreakDurationMinutes(it) },
+                            onBreakSuggestionsChanged = { viewModel.setBreakSuggestionsEnabled(it) },
+                            onAppThemeChanged = { viewModel.setAppTheme(it) },
+                            onBack = { isSettingsOpen = false },
+                            preferencesErrorEvents = viewModel.preferencesErrorEvents
+                        )
                     )
                 } else {
                     MainScreen(
@@ -93,12 +99,12 @@ class MainActivity : ComponentActivity() {
                         showFullScreenIntentCard = !permissionState.fullScreenIntent,
                         showBreakChannelCard = !permissionState.breakChannelEnabled,
                         showBatteryCard = !permissionState.ignoringBatteryOptimizations,
-                        onStart = { VisionTimerService.start(this) },
-                        onPause = { VisionTimerService.pause(this) },
-                        onResume = { VisionTimerService.resume(this) },
-                        onReset = { VisionTimerService.reset(this) },
-                        onStop = { VisionTimerService.stop(this) },
-                        onTriggerBreak = { VisionTimerService.triggerBreak(this) },
+                        onStart = viewModel::startTimer,
+                        onPause = viewModel::pauseTimer,
+                        onResume = viewModel::resumeTimer,
+                        onReset = viewModel::resetTimer,
+                        onStop = viewModel::stopTimer,
+                        onTriggerBreak = viewModel::triggerBreak,
                         onOpenSettings = { isSettingsOpen = true },
                         onRequestOverlayPermission = { refreshPermissionStates() },
                         onRequestNotificationPermission = {

@@ -6,13 +6,13 @@ import android.content.Intent
 import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.SessionStore
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.data.sessionDataStore
-import `in`.rahulja.vision202020.domain.PauseReason
-import `in`.rahulja.vision202020.domain.SessionSnapshot
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
+import `in`.rahulja.vision202020.data.preferences.dataStore
+import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
+import `in`.rahulja.vision202020.data.session.sessionDataStore
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -27,7 +27,7 @@ import org.robolectric.Shadows.shadowOf
 class BootReceiverTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val store = SessionStore(context.sessionDataStore)
+    private val store = DataStoreSessionStore(context.sessionDataStore)
 
     @Before
     fun setUp() {
@@ -60,7 +60,7 @@ class BootReceiverTest {
 
     private fun setStartOnBoot(enabled: Boolean) {
         runBlocking {
-            PreferencesRepositoryImpl(context.dataStore).updateStartOnBoot(enabled)
+            DataStorePreferencesRepository(context.dataStore).updateStartOnBoot(enabled)
         }
     }
 

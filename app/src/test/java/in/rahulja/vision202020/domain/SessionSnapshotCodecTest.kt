@@ -1,5 +1,12 @@
 package `in`.rahulja.vision202020.domain
-
+import `in`.rahulja.vision202020.data.session.SessionSnapshotCodec
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
+import `in`.rahulja.vision202020.domain.settings.PreferenceLimits
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.BreakKind
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.sessionKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -45,8 +52,8 @@ class SessionSnapshotCodecTest {
                 remainingSeconds = 12,
                 totalSeconds = 20,
                 breakStartedTimestampMs = 999L,
-                isLongBreak = false,
-                ideaId = "distance_farthest"
+                kind = BreakKind.SHORT,
+                ideaId = BreakIdeaId.DISTANCE_FARTHEST
             ),
             true,
             7,
@@ -60,8 +67,8 @@ class SessionSnapshotCodecTest {
                 remainingSeconds = 250,
                 totalSeconds = 300,
                 breakStartedTimestampMs = 999L,
-                isLongBreak = true,
-                ideaId = "long_close_eyes"
+                kind = BreakKind.LONG,
+                ideaId = BreakIdeaId.LONG_CLOSE_EYES
             ),
             true,
             7,
@@ -72,7 +79,7 @@ class SessionSnapshotCodecTest {
                 remainingSeconds = 200,
                 totalSeconds = 300,
                 deadlineTimestampMs = 1234L,
-                isLongBreak = true
+                kind = BreakKind.LONG
             ),
             true,
             7,
@@ -122,15 +129,15 @@ class SessionSnapshotCodecTest {
                 remainingSeconds = 250,
                 totalSeconds = 300,
                 breakStartedTimestampMs = 999L,
-                isLongBreak = true,
-                ideaId = "long_look_far"
+                kind = BreakKind.LONG,
+                ideaId = BreakIdeaId.LONG_LOOK_FAR
             ),
             TimerStatus.Snoozed(remainingSeconds = 200, totalSeconds = 300, deadlineTimestampMs = 1234L),
             TimerStatus.Snoozed(
                 remainingSeconds = 200,
                 totalSeconds = 300,
                 deadlineTimestampMs = 1234L,
-                isLongBreak = true
+                kind = BreakKind.LONG
             )
         )
         for (status in statuses) {
@@ -235,7 +242,7 @@ class SessionSnapshotCodecTest {
         )
         val shortRest = SessionSnapshot(TimerStatus.RestBreak(60, 60, 1000L), true, 5, 0L)
         val longRest = SessionSnapshot(
-            TimerStatus.RestBreak(900, 900, 1000L, isLongBreak = true, ideaId = "long_empty_minute"),
+            TimerStatus.RestBreak(900, 900, 1000L, kind = BreakKind.LONG, ideaId = BreakIdeaId.LONG_EMPTY_MINUTE),
             true,
             5,
             0L,
@@ -243,7 +250,7 @@ class SessionSnapshotCodecTest {
             lastShortIdeaId = "attention_rest_reading",
             lastLongIdeaId = "long_empty_minute"
         )
-        val snoozed = SessionSnapshot(TimerStatus.Snoozed(600, 600, 601_000L, isLongBreak = true), true, 5, 0L)
+        val snoozed = SessionSnapshot(TimerStatus.Snoozed(600, 600, 601_000L, kind = BreakKind.LONG), true, 5, 0L)
         for (snapshot in listOf(working, shortRest, longRest, snoozed)) {
             assertEquals(snapshot, SessionSnapshotCodec.decode(SessionSnapshotCodec.encode(snapshot)))
         }
@@ -273,18 +280,18 @@ class SessionSnapshotCodecTest {
             remainingSeconds = 18,
             totalSeconds = 20,
             breakStartedTimestampMs = 1000L,
-            isLongBreak = false,
-            ideaId = "distance_farthest"
+            kind = BreakKind.SHORT,
+            ideaId = BreakIdeaId.DISTANCE_FARTHEST
         )
         val shortTicked = shortBreak.copy(remainingSeconds = 17)
-        val longBreak = shortBreak.copy(isLongBreak = true, ideaId = "long_look_far")
-        val otherIdea = shortBreak.copy(ideaId = "blink_slow_full")
+        val longBreak = shortBreak.copy(kind = BreakKind.LONG, ideaId = BreakIdeaId.LONG_LOOK_FAR)
+        val otherIdea = shortBreak.copy(ideaId = BreakIdeaId.BLINK_SLOW_FULL)
         assertEquals(shortBreak.sessionKey(), shortTicked.sessionKey())
         assertNotEquals(shortBreak.sessionKey(), longBreak.sessionKey())
         assertNotEquals(shortBreak.sessionKey(), otherIdea.sessionKey())
 
-        val snoozedShort = TimerStatus.Snoozed(200, 300, 1234L, isLongBreak = false)
-        val snoozedLong = snoozedShort.copy(isLongBreak = true)
+        val snoozedShort = TimerStatus.Snoozed(200, 300, 1234L, kind = BreakKind.SHORT)
+        val snoozedLong = snoozedShort.copy(kind = BreakKind.LONG)
         assertEquals(snoozedShort.sessionKey(), snoozedShort.copy(remainingSeconds = 199).sessionKey())
         assertNotEquals(snoozedShort.sessionKey(), snoozedLong.sessionKey())
     }

@@ -3,13 +3,17 @@ package `in`.rahulja.vision202020.ui.main
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import `in`.rahulja.vision202020.data.AppThemeMode
-import `in`.rahulja.vision202020.data.EnforcementMode
-import `in`.rahulja.vision202020.data.PreferencesRepository
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.data.VibrationIntensity
-import `in`.rahulja.vision202020.domain.TimerStatus
-import `in`.rahulja.vision202020.service.VisionTimerService
+import `in`.rahulja.vision202020.domain.port.TimerCommands
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.PreferencesRepository
+import `in`.rahulja.vision202020.domain.settings.STRICT_SAFE_PREFERENCES
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
+import `in`.rahulja.vision202020.domain.settings.strictSafeCopy
+import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
+import `in`.rahulja.vision202020.domain.timer.TimerStateStore
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,13 +21,18 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class MainViewModel(private val repository: PreferencesRepository) : ViewModel() {
+class MainViewModel(
+    private val repository: PreferencesRepository,
+    timerStateStore: TimerStateStore,
+    private val timerCommands: TimerCommands
+) : ViewModel() {
 
-    val timerStatus: StateFlow<TimerStatus> = VisionTimerService.timerStatus
+    val timerStatus: StateFlow<TimerStatus> = timerStateStore.state
 
     private val _preferencesErrorEvents = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 8)
     val preferencesErrorEvents: SharedFlow<Unit> = _preferencesErrorEvents.asSharedFlow()
@@ -33,23 +42,33 @@ class MainViewModel(private val repository: PreferencesRepository) : ViewModel()
         _preferencesErrorEvents.tryEmit(Unit)
     }
 
-    private var lastKnownPreferences = UserPreferences(strictMode = true)
+    private var lastKnownPreferences = STRICT_SAFE_PREFERENCES
 
     val userPreferences: StateFlow<UserPreferences> = repository.preferencesFlow
         .onEach { lastKnownPreferences = it }
-        .catch { exception ->
-            if (exception is CancellationException) throw exception
-            Log.w(TAG, "Preferences read failed; forcing strict mode on last-known settings", exception)
-            signalPreferencesError()
-            // Fail closed: retain last-known values but never retain a non-strict mode after a
-            // mid-stream failure. Before any emission this is the strict-safe initial value.
-            emit(lastKnownPreferences.copy(strictMode = true))
-        }
+        // Fail closed: retain last-known values but never retain a non-strict mode after a
+        // mid-stream failure. Before any emission this is the strict-safe initial value.
+        .strictSafeOnError(
+            fallback = { lastKnownPreferences.strictSafeCopy() },
+            onError = { exception ->
+                Log.w(TAG, "Preferences read failed; forcing strict mode on last-known settings", exception)
+                signalPreferencesError()
+            }
+        )
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = UserPreferences(strictMode = true)
+            initialValue = STRICT_SAFE_PREFERENCES
         )
+
+    /** Combined immutable screen state for the main screen (single collection point). */
+    val uiState: StateFlow<MainUiState> = combine(timerStatus, userPreferences) { status, preferences ->
+        MainUiState(status = status, preferences = preferences)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = MainUiState(preferences = STRICT_SAFE_PREFERENCES)
+    )
 
     private companion object {
         const val TAG = "MainViewModel"
@@ -95,4 +114,16 @@ class MainViewModel(private val repository: PreferencesRepository) : ViewModel()
     fun setLongBreakDurationMinutes(minutes: Int) = updatePreference { repository.updateLongBreakDurationMinutes(minutes) }
 
     fun setBreakSuggestionsEnabled(enabled: Boolean) = updatePreference { repository.updateBreakSuggestionsEnabled(enabled) }
+
+    fun startTimer() = timerCommands.start()
+
+    fun pauseTimer() = timerCommands.pause()
+
+    fun resumeTimer() = timerCommands.resume()
+
+    fun resetTimer() = timerCommands.reset()
+
+    fun stopTimer() = timerCommands.stop()
+
+    fun triggerBreak() = timerCommands.triggerBreak()
 }

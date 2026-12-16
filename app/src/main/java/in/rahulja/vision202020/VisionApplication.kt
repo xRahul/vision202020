@@ -1,12 +1,10 @@
 package `in`.rahulja.vision202020
 
 import android.app.Application
+import `in`.rahulja.vision202020.app.AppContainer
 import `in`.rahulja.vision202020.crash.CrashLogWriter
-import `in`.rahulja.vision202020.data.SessionStore
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.data.sessionDataStore
-import `in`.rahulja.vision202020.service.NotificationHelper
-import `in`.rahulja.vision202020.service.runCatchingCancellable
+import `in`.rahulja.vision202020.domain.timer.TimerStateStoreImpl
+import `in`.rahulja.vision202020.domain.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,13 +18,19 @@ class VisionApplication : Application() {
      */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** The one shared timer-state store for the process; owned here so every component agrees. */
+    private val timerStateStoreImpl = TimerStateStoreImpl()
+
+    /** Manual DI composition root wiring repositories, store, clock, commands and platform adapters. */
+    val container: AppContainer by lazy { AppContainer(this, timerStateStoreImpl, applicationScope) }
+
     override fun onCreate() {
         super.onCreate()
         CrashLogWriter.install(this)
-        NotificationHelper(this).createChannels()
+        container.notificationHelper.createChannels()
         applicationScope.launch {
             // Best effort: a failed legacy clear is retried on the next launch.
-            runCatchingCancellable { SessionStore(sessionDataStore).clearLegacy(dataStore) }
+            runCatchingCancellable { container.clearLegacySession() }
         }
     }
 }

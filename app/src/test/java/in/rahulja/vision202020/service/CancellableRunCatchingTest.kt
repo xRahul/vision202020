@@ -1,5 +1,6 @@
 package `in`.rahulja.vision202020.service
 
+import `in`.rahulja.vision202020.domain.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame

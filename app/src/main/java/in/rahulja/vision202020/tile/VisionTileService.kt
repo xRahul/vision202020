@@ -11,14 +11,11 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
 import `in`.rahulja.vision202020.R
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.domain.TimerStatus
-import `in`.rahulja.vision202020.service.NotificationHelper
-import `in`.rahulja.vision202020.service.VisionTimerService
-import `in`.rahulja.vision202020.service.runCatchingCancellable
-import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
-import `in`.rahulja.vision202020.ui.main.MainActivity
+import `in`.rahulja.vision202020.app.appContainer
+import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
+import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.domain.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,14 +45,17 @@ open class VisionTileService : TileService() {
         strictMode = true
         observerJob?.cancel()
         observerJob = serviceScope.launch {
-            VisionTimerService.timerStatus.collect { status ->
+            appContainer().timerStateStore.state.collect { status ->
                 updateTile(status)
             }
         }
         strictJob?.cancel()
         strictJob = serviceScope.launch {
             runCatchingCancellable {
-                PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow
+                appContainer().preferencesRepository.preferencesFlow
+                    .strictSafeOnError(onError = { exception ->
+                        Log.w(TAG, "Preferences read failed; forcing strict mode", exception)
+                    })
                     .map { it.strictMode }
                     .distinctUntilChanged()
                     .collect { strictMode = it }
@@ -77,13 +77,14 @@ open class VisionTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (strictMode && VisionTimerService.timerStatus.value is TimerStatus.RestBreak) {
+        val tapStatus = appContainer().timerStateStore.state.value
+        if (BreakActionPolicy.tapAction(strictMode, tapStatus) == BreakActionPolicy.TapAction.OPEN_BREAK_SCREEN) {
             // Strict mode: a tap must not skip. The break screen owns the hold-to-skip.
-            val openBreak = Runnable { launchActivityInternal(BreakLauncher.intent(this@VisionTileService)) }
+            val openBreak = Runnable { launchActivityInternal(appContainer().appNavigation.breakIntent()) }
             if (isDeviceLockedInternal()) runUnlockedInternal(openBreak) else openBreak.run()
             return
         }
-        if (!VisionTimerService.toggle(applicationContext)) {
+        if (!appContainer().timerCommands.toggle()) {
             // Foreground service start denied: update tile to INACTIVE immediately, then open MainActivity.
             qsTile?.apply {
                 state = Tile.STATE_INACTIVE
@@ -101,7 +102,7 @@ open class VisionTileService : TileService() {
 
     /** Fallback when the foreground-service start is denied: let the user act from the app. */
     private fun openMainActivity() {
-        launchActivityInternal(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        launchActivityInternal(appContainer().appNavigation.mainIntent(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Check if device is locked (keyguard showing). Overridable for testing. */
@@ -168,40 +169,6 @@ open class VisionTileService : TileService() {
     companion object {
         private const val TAG = "VisionTileService"
 
-        fun mapStatusToTileState(context: Context, status: TimerStatus): Pair<Int, String> = when (status) {
-            is TimerStatus.Idle -> Pair(
-                Tile.STATE_INACTIVE,
-                context.getString(R.string.tile_tap_to_start)
-            )
-
-            is TimerStatus.Working -> {
-                val formatted = NotificationHelper.formatTime(status.remainingSeconds)
-                if (status.isScreenPaused) {
-                    Pair(Tile.STATE_INACTIVE, context.getString(R.string.tile_paused, formatted))
-                } else {
-                    Pair(Tile.STATE_ACTIVE, context.getString(R.string.tile_left, formatted))
-                }
-            }
-
-            is TimerStatus.RestBreak -> Pair(
-                Tile.STATE_ACTIVE,
-                if (status.isLongBreak) {
-                    context.getString(
-                        R.string.tile_long_rest,
-                        NotificationHelper.formatTime(status.remainingSeconds)
-                    )
-                } else {
-                    context.getString(R.string.tile_rest, status.remainingSeconds)
-                }
-            )
-
-            is TimerStatus.Snoozed -> Pair(
-                Tile.STATE_ACTIVE,
-                context.getString(
-                    R.string.tile_snoozed,
-                    NotificationHelper.formatTime(status.remainingSeconds)
-                )
-            )
-        }
+        fun mapStatusToTileState(context: Context, status: TimerStatus): Pair<Int, String> = TileStatusMapper.map(context, status)
     }
 }

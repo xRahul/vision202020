@@ -8,7 +8,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
 
 data class PermissionState(
     val overlay: Boolean,
@@ -20,7 +20,7 @@ data class PermissionState(
 
 fun readPermissionState(context: Context): PermissionState {
     val notificationManager = NotificationManagerCompat.from(context)
-    val breakChannel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_ID_BREAK)
+    val breakChannel = notificationManager.getNotificationChannel(NotificationChannels.BREAK)
     val fullScreenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() ?: true
     } else {
@@ -46,7 +46,7 @@ fun appNotificationSettingsIntent(context: Context): Intent = Intent(Settings.AC
 
 fun breakChannelSettingsIntent(context: Context): Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-    .putExtra(Settings.EXTRA_CHANNEL_ID, NotificationHelper.CHANNEL_ID_BREAK)
+    .putExtra(Settings.EXTRA_CHANNEL_ID, NotificationChannels.BREAK)
 
 fun batterySettingsIntent(): Intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
 

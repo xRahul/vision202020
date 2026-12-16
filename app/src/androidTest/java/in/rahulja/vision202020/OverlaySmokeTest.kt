@@ -10,10 +10,10 @@ import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import `in`.rahulja.vision202020.data.EnforcementMode
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
+import `in`.rahulja.vision202020.data.preferences.dataStore
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
+import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.service.VisionTimerService
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -35,8 +35,7 @@ class OverlaySmokeTest {
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val title by lazy { context.getString(R.string.break_rest_eyes) }
 
-    private fun timerNotificationPosted() =
-        notificationManager.activeNotifications.any { it.id == NotificationHelper.NOTIFICATION_ID_TIMER }
+    private fun timerNotificationPosted() = notificationManager.activeNotifications.any { it.id == NotificationChannels.TIMER_ID }
 
     @Before
     fun setUp() {
@@ -47,7 +46,7 @@ class OverlaySmokeTest {
             SmokeSupport.waitFor { Settings.canDrawOverlays(context) }
         )
         runBlocking {
-            PreferencesRepositoryImpl(context.dataStore).updateEnforcementMode(EnforcementMode.BLOCKER_OVERLAY)
+            DataStorePreferencesRepository(context.dataStore).updateEnforcementMode(EnforcementMode.BLOCKER_OVERLAY)
         }
         // The service skips the overlay while the keyguard is up, so the screen must be awake and unlocked.
         device.wakeUp()
@@ -82,7 +81,7 @@ class OverlaySmokeTest {
         assertTrue("break overlay should appear", device.wait(Until.hasObject(By.text(title)), SmokeSupport.TIMEOUT_MS))
 
         runBlocking {
-            PreferencesRepositoryImpl(context.dataStore).updateEnforcementMode(EnforcementMode.NOTIFICATION_ONLY)
+            DataStorePreferencesRepository(context.dataStore).updateEnforcementMode(EnforcementMode.NOTIFICATION_ONLY)
         }
 
         assertTrue(
@@ -92,7 +91,7 @@ class OverlaySmokeTest {
         assertTrue(
             "break notification should be posted",
             SmokeSupport.waitFor {
-                notificationManager.activeNotifications.any { it.id == NotificationHelper.NOTIFICATION_ID_BREAK }
+                notificationManager.activeNotifications.any { it.id == NotificationChannels.BREAK_ID }
             }
         )
     }

@@ -1,10 +1,15 @@
 package `in`.rahulja.vision202020.service
-
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.app.AppNavigation
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.timer.BreakKind
+import `in`.rahulja.vision202020.domain.timer.TimeFormatter
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.platform.notification.NotificationHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -24,15 +29,15 @@ class NotificationHelperTest {
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
         notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationHelper = NotificationHelper(context)
+        notificationHelper = NotificationHelper(context, AppNavigation(context))
     }
 
     @Test
     fun testNotificationChannelsCreated() {
         notificationHelper.createChannels()
 
-        val timerChannel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_ID_TIMER)
-        val breakChannel = notificationManager.getNotificationChannel(NotificationHelper.CHANNEL_ID_BREAK)
+        val timerChannel = notificationManager.getNotificationChannel(NotificationChannels.TIMER)
+        val breakChannel = notificationManager.getNotificationChannel(NotificationChannels.BREAK)
 
         assertNotNull("Timer channel must exist", timerChannel)
         assertNotNull("Break channel must exist", breakChannel)
@@ -51,7 +56,7 @@ class NotificationHelperTest {
 
         val notification = notificationHelper.buildTimerNotification(status)
         assertNotNull(notification)
-        assertEquals(NotificationHelper.CHANNEL_ID_TIMER, notification.channelId)
+        assertEquals(NotificationChannels.TIMER, notification.channelId)
         val actions = notification.actions
         assertNotNull(actions)
         // Working state should have Pause, Take Break, Reset, Stop
@@ -117,8 +122,8 @@ class NotificationHelperTest {
         remainingSeconds = 300,
         totalSeconds = 300,
         breakStartedTimestampMs = 1000L,
-        isLongBreak = true,
-        ideaId = "long_look_far"
+        kind = BreakKind.LONG,
+        ideaId = BreakIdeaId.LONG_LOOK_FAR
     )
 
     @Test
@@ -159,8 +164,8 @@ class NotificationHelperTest {
 
     @Test
     fun testFormatTime() {
-        assertEquals("20:00", NotificationHelper.formatTime(1200))
-        assertEquals("00:20", NotificationHelper.formatTime(20))
-        assertEquals("05:09", NotificationHelper.formatTime(309))
+        assertEquals("20:00", TimeFormatter.format(1200))
+        assertEquals("00:20", TimeFormatter.format(20))
+        assertEquals("05:09", TimeFormatter.format(309))
     }
 }

@@ -1,13 +1,13 @@
 package `in`.rahulja.vision202020.data
-
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import `in`.rahulja.vision202020.domain.PauseReason
-import `in`.rahulja.vision202020.domain.SessionSnapshot
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -35,7 +35,7 @@ class SessionStoreTest {
     private val testScope = TestScope(testDispatcher + Job())
 
     private lateinit var dataStore: DataStore<Preferences>
-    private lateinit var store: SessionStore
+    private lateinit var store: DataStoreSessionStore
 
     @Before
     fun setup() {
@@ -43,7 +43,7 @@ class SessionStoreTest {
             scope = testScope,
             produceFile = { tmpFolder.newFile("session.preferences_pb") }
         )
-        store = SessionStore(dataStore)
+        store = DataStoreSessionStore(dataStore)
     }
 
     @After

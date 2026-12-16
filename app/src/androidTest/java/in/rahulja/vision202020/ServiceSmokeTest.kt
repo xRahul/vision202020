@@ -5,7 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
-import `in`.rahulja.vision202020.service.NotificationHelper
+import `in`.rahulja.vision202020.domain.port.NotificationChannels
 import `in`.rahulja.vision202020.service.VisionTimerService
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -21,7 +21,7 @@ class ServiceSmokeTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private fun timerNotificationPosted() = manager.activeNotifications.any { it.id == NotificationHelper.NOTIFICATION_ID_TIMER }
+    private fun timerNotificationPosted() = manager.activeNotifications.any { it.id == NotificationChannels.TIMER_ID }
 
     @After
     fun tearDown() {
