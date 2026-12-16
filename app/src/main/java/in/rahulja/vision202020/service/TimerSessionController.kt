@@ -49,7 +49,7 @@ class TimerSessionController(
     private val vibrationPlayer: VibrationPlayer,
     private val serviceScope: CoroutineScope,
     private val stopClearTimeoutMs: Long = STOP_CLEAR_TIMEOUT_MS,
-    private val logWarning: (String, Throwable) -> Unit = { _, _ -> }
+    private val logWarning: (String, Throwable?) -> Unit = { _, _ -> }
 ) {
 
     /** The in-flight (or finished) restore decision; null until [start] runs the restore. */
@@ -378,9 +378,12 @@ class TimerSessionController(
         // Residual window: death before the clear lands (or the timeout fires) still resurrects it.
         stopClearInFlight = true
         serviceScope.launch {
-            snapshotWriter.clearWithin(stopClearTimeoutMs)
+            val cleared = snapshotWriter.clearWithin(stopClearTimeoutMs)
             // A newer START/STOP owns the service now; its stop (if any) clears the flag and stops.
             if (epochAtStop != commandEpoch) return@launch
+            if (!cleared) {
+                logWarning("Session snapshot clear failed or timed out before stopping", null)
+            }
             stopClearInFlight = false
             timerStateMutator.updateStatus(TimerStatus.Idle)
             host.stopForeground()

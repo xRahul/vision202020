@@ -54,6 +54,7 @@ class TimerSessionControllerTest {
         val vibrationPlayer = mockk<VibrationPlayer>(relaxed = true)
         val widgetUpdater = mockk<WidgetUpdater>(relaxed = true)
         val stateStore = TimerStateStoreImpl()
+        val warnings = mutableListOf<String>()
         val serviceScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(scope.testScheduler))
         val applicationScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(scope.testScheduler))
         val controller: TimerSessionController
@@ -110,7 +111,8 @@ class TimerSessionControllerTest {
                 timerStateMutator = stateStore,
                 soundPlayer = soundPlayer,
                 vibrationPlayer = vibrationPlayer,
-                serviceScope = serviceScope
+                serviceScope = serviceScope,
+                logWarning = { message, _ -> warnings += message }
             )
             controllerRef = controller
         }
@@ -249,6 +251,10 @@ class TimerSessionControllerTest {
             verify(exactly = 1) { fixture.host.stopForeground() }
             verify(exactly = 1) { fixture.host.stopSelf() }
             assertTrue(fixture.stateStore.state.value is TimerStatus.Idle)
+            assertTrue(
+                "clear timeout must be logged",
+                fixture.warnings.any { it.contains("snapshot clear") }
+            )
         } finally {
             fixture.cleanup()
         }
