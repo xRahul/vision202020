@@ -1,0 +1,1 @@
+- pass tag name to PR merge subject
