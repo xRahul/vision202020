@@ -1,6 +1,8 @@
 package `in`.rahulja.vision202020.domain
 import `in`.rahulja.vision202020.data.session.SessionSnapshotCodec
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -96,14 +98,21 @@ class CharacterizationCodecTest {
     }
 
     @Test
+    fun `well-formed unknown idea ids decode to no idea instead of a raw string`() {
+        val decoded = SessionSnapshotCodec.decode(raw("R:20:20:1000:S:removed_tip"))
+        assertNotNull(decoded)
+        assertEquals(null, (decoded!!.status as TimerStatus.RestBreak).ideaId)
+    }
+
+    @Test
     fun `round trip preserves every field of a long break snapshot`() {
         val snapshot = SessionSnapshot(
             status = TimerStatus.RestBreak(
                 remainingSeconds = 240,
                 totalSeconds = 300,
                 breakStartedTimestampMs = 123_456L,
-                isLongBreak = true,
-                ideaId = "long_walk_loop"
+                kind = BreakKind.LONG,
+                ideaId = BreakIdeaId.LONG_WALK_LOOP
             ),
             isSessionActive = true,
             bootCount = 7,

@@ -1,7 +1,7 @@
 package `in`.rahulja.vision202020.ui.text
-
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import org.junit.Assert.assertEquals
@@ -50,7 +50,7 @@ class TimerStatusTextTest {
             remainingSeconds = 125,
             totalSeconds = 300,
             breakStartedTimestampMs = 1000L,
-            isLongBreak = true
+            kind = BreakKind.LONG
         )
         assertEquals("Long break: 02:05", TimerStatusText.title(context, longBreak))
         assertEquals("Open", TimerStatusText.actionLabel(context, longBreak, strictMode = true))

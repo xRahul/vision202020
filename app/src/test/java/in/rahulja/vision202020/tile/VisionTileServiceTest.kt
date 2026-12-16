@@ -1,9 +1,9 @@
 package `in`.rahulja.vision202020.tile
-
 import android.content.Context
 import android.content.Intent
 import android.service.quicksettings.Tile
 import androidx.test.core.app.ApplicationProvider
+import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
@@ -106,7 +106,7 @@ class VisionTileServiceTest {
             remainingSeconds = 125,
             totalSeconds = 300,
             breakStartedTimestampMs = 1000L,
-            isLongBreak = true
+            kind = BreakKind.LONG
         )
         val (state, subtitle) = VisionTileService.mapStatusToTileState(context, status)
         assertEquals(Tile.STATE_ACTIVE, state)

@@ -18,8 +18,8 @@ class BreakIdeaPickerTest {
         val byCategory = BreakIdeaCatalog.shortIdeas.groupingBy { it.category }.eachCount()
         assertEquals(6, byCategory.size)
         assertTrue(byCategory.values.all { it == 6 })
-        assertTrue(BreakIdeaCatalog.shortIdeas.all { it.id.matches(Regex("[a-z0-9_]{1,40}")) })
-        assertTrue(BreakIdeaCatalog.longIdeas.all { it.id.matches(Regex("[a-z0-9_]{1,40}")) })
+        assertTrue(BreakIdeaCatalog.shortIdeas.all { it.id.wireId.matches(Regex("[a-z0-9_]{1,40}")) })
+        assertTrue(BreakIdeaCatalog.longIdeas.all { it.id.wireId.matches(Regex("[a-z0-9_]{1,40}")) })
     }
 
     @Test
@@ -38,8 +38,8 @@ class BreakIdeaPickerTest {
         val picker = BreakIdeaPicker(Random(7))
         val restoredShort = BreakIdeaCatalog.shortIdeas.first().id
         val restoredLong = BreakIdeaCatalog.longIdeas.first().id
-        picker.restoreLastShortIdeaId(restoredShort)
-        picker.restoreLastLongIdeaId(restoredLong)
+        picker.restoreLastShortIdeaId(restoredShort.wireId)
+        picker.restoreLastLongIdeaId(restoredLong.wireId)
         val nextShort = picker.nextShort()
         assertNotEquals(restoredShort, nextShort)
         assertTrue(BreakIdeaCatalog.shortIdea(nextShort)!!.category != BreakIdeaCatalog.shortIdea(restoredShort)!!.category)

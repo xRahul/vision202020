@@ -1,6 +1,8 @@
 package `in`.rahulja.vision202020.data.session
 
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 
@@ -40,8 +42,8 @@ object SessionSnapshotCodec {
                 status.remainingSeconds,
                 status.totalSeconds,
                 status.breakStartedTimestampMs,
-                if (status.isLongBreak) "L" else "S",
-                status.ideaId ?: NULL_ID
+                status.kind.wireChar,
+                status.ideaId?.wireId ?: NULL_ID
             ).joinToString(":")
 
             is TimerStatus.Snoozed -> listOf(
@@ -49,7 +51,7 @@ object SessionSnapshotCodec {
                 status.remainingSeconds,
                 status.totalSeconds,
                 status.deadlineTimestampMs,
-                if (status.isLongBreak) "L" else "S"
+                status.kind.wireChar
             ).joinToString(":")
         }
         return listOf(
@@ -118,13 +120,17 @@ object SessionSnapshotCodec {
                     val remaining = fields[1].toInt()
                     val total = fields[2].toInt()
                     val started = fields[3].toLong()
-                    val isLongBreak = when (fields[4]) {
-                        "S" -> false
-                        "L" -> true
-                        else -> return null
+                    val kind = BreakKind.fromWireChar(fields[4]) ?: return null
+                    val ideaId = if (fields[5] == NULL_ID) {
+                        null
+                    } else if (IDEA_ID_REGEX.matches(fields[5])) {
+                        // Unknown-but-well-formed IDs decode to no idea: the UI shows the
+                        // same fallback copy it showed for unknown IDs before typing.
+                        BreakIdeaId.fromWireId(fields[5])
+                    } else {
+                        return null
                     }
-                    val ideaId = if (fields[5] == NULL_ID) null else fields[5].takeIf { IDEA_ID_REGEX.matches(it) } ?: return null
-                    val totalRange = if (isLongBreak) {
+                    val totalRange = if (kind.isLong) {
                         LONG_REST_MIN_TOTAL_SECONDS..LONG_REST_MAX_TOTAL_SECONDS
                     } else {
                         SHORT_REST_MIN_TOTAL_SECONDS..SHORT_REST_MAX_TOTAL_SECONDS
@@ -135,7 +141,7 @@ object SessionSnapshotCodec {
                         remainingSeconds = remaining,
                         totalSeconds = total,
                         breakStartedTimestampMs = started,
-                        isLongBreak = isLongBreak,
+                        kind = kind,
                         ideaId = ideaId
                     )
                 }
@@ -145,18 +151,14 @@ object SessionSnapshotCodec {
                     val remaining = fields[1].toInt()
                     val total = fields[2].toInt()
                     val deadline = fields[3].toLong()
-                    val isLongBreak = when (fields[4]) {
-                        "S" -> false
-                        "L" -> true
-                        else -> return null
-                    }
+                    val kind = BreakKind.fromWireChar(fields[4]) ?: return null
                     if (remaining < 0 || total !in 1..SNOOZED_MAX_TOTAL_SECONDS || deadline < 0L) return null
                     if (remaining > total) return null
                     TimerStatus.Snoozed(
                         remainingSeconds = remaining,
                         totalSeconds = total,
                         deadlineTimestampMs = deadline,
-                        isLongBreak = isLongBreak
+                        kind = kind
                     )
                 }
 

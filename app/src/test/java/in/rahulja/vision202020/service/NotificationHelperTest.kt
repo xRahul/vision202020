@@ -1,9 +1,10 @@
 package `in`.rahulja.vision202020.service
-
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -117,8 +118,8 @@ class NotificationHelperTest {
         remainingSeconds = 300,
         totalSeconds = 300,
         breakStartedTimestampMs = 1000L,
-        isLongBreak = true,
-        ideaId = "long_look_far"
+        kind = BreakKind.LONG,
+        ideaId = BreakIdeaId.LONG_LOOK_FAR
     )
 
     @Test

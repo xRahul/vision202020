@@ -1,5 +1,4 @@
 package `in`.rahulja.vision202020.overlay
-
 import android.content.Context
 import android.os.Build
 import android.view.View
@@ -7,7 +6,9 @@ import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
+import `in`.rahulja.vision202020.domain.timer.BreakKind
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -150,22 +151,22 @@ class OverlayManagerTest {
     fun longBreakIdeaAndSuggestionUpdateWhileShowing() {
         ShadowSettings.setCanDrawOverlays(true)
         overlayManager.showBreakOverlay(remainingSeconds = 20, onSkip = {}, onSnooze = {})
-        assertEquals(false, overlayManager.isLongBreakFlow.value)
+        assertEquals(BreakKind.SHORT, overlayManager.kindFlow.value)
         assertEquals(null, overlayManager.ideaIdFlow.value)
         assertEquals(true, overlayManager.showSuggestionFlow.value)
 
         overlayManager.showBreakOverlay(
             remainingSeconds = 125,
             totalSeconds = 300,
-            isLongBreak = true,
-            ideaId = "long_look_far",
+            kind = BreakKind.LONG,
+            ideaId = BreakIdeaId.LONG_LOOK_FAR,
             showSuggestion = false,
             onSkip = {},
             onSnooze = {}
         )
 
-        assertTrue(overlayManager.isLongBreakFlow.value)
-        assertEquals("long_look_far", overlayManager.ideaIdFlow.value)
+        assertTrue(overlayManager.kindFlow.value.isLong)
+        assertEquals(BreakIdeaId.LONG_LOOK_FAR, overlayManager.ideaIdFlow.value)
         assertEquals(false, overlayManager.showSuggestionFlow.value)
         assertEquals(125, overlayManager.remainingSecondsFlow.value)
         assertEquals(300, overlayManager.totalSecondsFlow.value)

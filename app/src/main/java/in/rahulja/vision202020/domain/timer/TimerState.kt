@@ -1,5 +1,7 @@
 package `in`.rahulja.vision202020.domain.timer
 
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
+
 enum class PauseReason {
     NONE,
     MANUAL,
@@ -14,7 +16,7 @@ sealed interface TimerStatus {
         val elapsedSeconds: Int,
         val totalSeconds: Int,
         val pauseReason: PauseReason = PauseReason.NONE,
-        // Absolute SystemClock.elapsedRealtime() deadline used while running (monotonic, unaffected by wall-clock changes).
+        // Absolute monotonic-clock deadline used while running (unaffected by wall-clock changes).
         val deadlineTimestampMs: Long = 0L,
         // Milliseconds left when the timer was paused, used to resume exactly.
         val remainingAtPauseMs: Long = 0L
@@ -26,16 +28,20 @@ sealed interface TimerStatus {
         val remainingSeconds: Int,
         val totalSeconds: Int,
         val breakStartedTimestampMs: Long,
-        val isLongBreak: Boolean = false,
-        val ideaId: String? = null
-    ) : TimerStatus
+        val kind: BreakKind = BreakKind.SHORT,
+        val ideaId: BreakIdeaId? = null
+    ) : TimerStatus {
+        val isLongBreak: Boolean get() = kind.isLong
+    }
 
     data class Snoozed(
         val remainingSeconds: Int,
         val totalSeconds: Int,
         val deadlineTimestampMs: Long = 0L,
-        val isLongBreak: Boolean = false
-    ) : TimerStatus
+        val kind: BreakKind = BreakKind.SHORT
+    ) : TimerStatus {
+        val isLongBreak: Boolean get() = kind.isLong
+    }
 }
 
 /**
@@ -49,7 +55,7 @@ fun TimerStatus.sessionKey(): String = when (this) {
         "W:$totalSeconds:$pauseReason:$deadlineTimestampMs:$remainingAtPauseMs"
 
     is TimerStatus.RestBreak ->
-        "R:${if (isLongBreak) "L" else "S"}:$totalSeconds:$breakStartedTimestampMs:$ideaId"
+        "R:${kind.wireChar}:$totalSeconds:$breakStartedTimestampMs:${ideaId?.wireId}"
 
-    is TimerStatus.Snoozed -> "S:${if (isLongBreak) "L" else "S"}:$totalSeconds:$deadlineTimestampMs"
+    is TimerStatus.Snoozed -> "S:${kind.wireChar}:$totalSeconds:$deadlineTimestampMs"
 }

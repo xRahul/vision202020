@@ -1,8 +1,13 @@
 package `in`.rahulja.vision202020.domain.timer
 
-import android.os.SystemClock
-import `in`.rahulja.vision202020.domain.ideas.BreakIdeaPicker
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaDeck
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
+import `in`.rahulja.vision202020.domain.policy.BreakPlanFactory
+import `in`.rahulja.vision202020.domain.policy.LongBreakPolicy
+import `in`.rahulja.vision202020.domain.policy.PreferenceReconciler
+import `in`.rahulja.vision202020.domain.settings.TimerRules
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.toTimerRules
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,14 +18,25 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * Every running state stores an absolute deadline, so a late or missed tick (Doze,
  * main-thread jank, process death) cannot stretch the session. Ticks only translate
- * the deadline into display values. All timestamps are `SystemClock.elapsedRealtime()`
- * milliseconds, so wall-clock changes (NTP, manual, time zone) cannot move a deadline.
+ * the deadline into display values. All timestamps are monotonic-clock
+ * (`SystemClock.elapsedRealtime()` at the platform boundary) milliseconds, so
+ * wall-clock changes (NTP, manual, time zone) cannot move a deadline.
+ *
+ * The engine is pure Kotlin: it consumes [TimerRules] and an injected monotonic
+ * [timeProvider]; long-break counting, preference reconciliation and break-plan
+ * selection live in `domain.policy`.
  */
 class VisionTimerEngine(
-    private var prefs: UserPreferences,
-    private val timeProvider: () -> Long = { SystemClock.elapsedRealtime() },
-    private val ideaPicker: BreakIdeaPicker = BreakIdeaPicker()
+    private var rules: TimerRules,
+    private val timeProvider: () -> Long,
+    private val ideaDeck: BreakIdeaDeck = BreakIdeaDeck()
 ) {
+    constructor(
+        preferences: UserPreferences,
+        timeProvider: () -> Long,
+        ideaDeck: BreakIdeaDeck = BreakIdeaDeck()
+    ) : this(preferences.toTimerRules(), timeProvider, ideaDeck)
+
     private val _state = MutableStateFlow<TimerStatus>(TimerStatus.Idle)
     val state: StateFlow<TimerStatus> = _state.asStateFlow()
 
@@ -38,8 +54,8 @@ class VisionTimerEngine(
 
     /** Completed short breaks since the last long break; always in `0 until interval`. */
     val shortBreaksSinceLongBreak: Int get() = shortBreakCount
-    val lastShortIdeaId: String? get() = ideaPicker.lastShortIdeaId
-    val lastLongIdeaId: String? get() = ideaPicker.lastLongIdeaId
+    val lastShortIdeaId: BreakIdeaId? get() = ideaDeck.lastShortIdeaId
+    val lastLongIdeaId: BreakIdeaId? get() = ideaDeck.lastLongIdeaId
 
     fun start() {
         _isSessionActive = true
@@ -59,8 +75,8 @@ class VisionTimerEngine(
         _isSessionActive = snapshot.isSessionActive
         screenOffTimestampMs = snapshot.screenOffAtMs
         shortBreakCount = snapshot.shortBreaksSinceLongBreak
-        ideaPicker.restoreLastShortIdeaId(snapshot.lastShortIdeaId)
-        ideaPicker.restoreLastLongIdeaId(snapshot.lastLongIdeaId)
+        ideaDeck.restoreLastShortIdeaId(snapshot.lastShortIdeaId)
+        ideaDeck.restoreLastLongIdeaId(snapshot.lastLongIdeaId)
         _state.value = snapshot.status
     }
 
@@ -100,13 +116,18 @@ class VisionTimerEngine(
      * Applies preferences and returns true when the snapshot-visible state (status or
      * long-break counter) changed and should be persisted.
      */
-    fun updatePreferences(newPrefs: UserPreferences): Boolean {
-        val workDurationChanged = newPrefs.workDurationMinutes != prefs.workDurationMinutes
-        val restDurationChanged = newPrefs.restDurationSeconds != prefs.restDurationSeconds
-        val longDurationChanged = newPrefs.longBreakDurationMinutes != prefs.longBreakDurationMinutes
+    fun updatePreferences(newPrefs: UserPreferences): Boolean = updateRules(newPrefs.toTimerRules())
+
+    /**
+     * Applies new rules and returns true when the snapshot-visible state (status or
+     * long-break counter) changed and should be persisted.
+     */
+    fun updateRules(newRules: TimerRules): Boolean {
+        val workDurationChanged = newRules.workDurationMinutes != rules.workDurationMinutes
         val stateBefore = _state.value
         val counterBefore = shortBreakCount
-        prefs = newPrefs
+        val previousRules = rules
+        rules = newRules
         normalizeLongCycle()
 
         when (val current = _state.value) {
@@ -143,14 +164,11 @@ class VisionTimerEngine(
             }
 
             is TimerStatus.RestBreak -> {
-                val matchingDurationChanged = if (current.isLongBreak) longDurationChanged else restDurationChanged
+                val matchingDurationChanged =
+                    PreferenceReconciler.matchingDurationChanged(current.kind, previousRules, newRules)
                 if (!matchingDurationChanged) return shortBreakCount != counterBefore || _state.value != stateBefore
                 // Keep the break anchored to its start so shortening it can end it now.
-                val newTotalSec = if (current.isLongBreak) {
-                    newPrefs.longBreakDurationMinutes * 60
-                } else {
-                    newPrefs.restDurationSeconds
-                }
+                val newTotalSec = newRules.breakDurationSeconds(current.kind)
                 val elapsedSec = ((timeProvider() - current.breakStartedTimestampMs) / 1000L).toInt()
                 val newRemaining = (newTotalSec - elapsedSec).coerceAtLeast(0)
                 if (newRemaining <= 0) {
@@ -164,8 +182,9 @@ class VisionTimerEngine(
             }
 
             is TimerStatus.Snoozed -> {
-                if (!newPrefs.longBreaksEnabled && current.isLongBreak) {
-                    _state.value = current.copy(isLongBreak = false)
+                val updatedKind = PreferenceReconciler.snoozedKindAfterUpdate(current.kind, newRules)
+                if (updatedKind != current.kind) {
+                    _state.value = current.copy(kind = updatedKind)
                 }
             }
 
@@ -190,7 +209,7 @@ class VisionTimerEngine(
         val wasOff = screenOffTimestampMs > 0L
         // A restored screen-off time in the future must not yield a negative duration.
         val offDurationMs = if (wasOff) (timeProvider() - screenOffTimestampMs).coerceAtLeast(0L) else 0L
-        val naturalBreakThresholdMs = prefs.naturalBreakMinutes * 60 * 1000L
+        val naturalBreakThresholdMs = rules.naturalBreakMinutes * 60 * 1000L
         screenOffTimestampMs = 0L
 
         if (!_isSessionActive) return
@@ -229,20 +248,27 @@ class VisionTimerEngine(
         }
     }
 
-    fun snooze(durationSeconds: Int = prefs.snoozeMinutes * 60) {
+    fun snooze(durationSeconds: Int = rules.snoozeMinutes * 60) {
         if (!_isSessionActive) return
         val seconds = durationSeconds.coerceAtLeast(1)
-        val pendingLongBreak = when (val current = _state.value) {
-            is TimerStatus.RestBreak -> current.isLongBreak
-            is TimerStatus.Snoozed -> current.isLongBreak
-            is TimerStatus.Working -> isLongBreakDue()
-            is TimerStatus.Idle -> false
-        } && prefs.longBreaksEnabled
+        val pendingKind = when (val current = _state.value) {
+            is TimerStatus.RestBreak -> LongBreakPolicy.pendingKind(current.kind, rules, dueFromWorking = false)
+
+            is TimerStatus.Snoozed -> LongBreakPolicy.pendingKind(current.kind, rules, dueFromWorking = false)
+
+            is TimerStatus.Working -> LongBreakPolicy.pendingKind(
+                currentKind = null,
+                rules = rules,
+                dueFromWorking = LongBreakPolicy.isDue(rules, shortBreakCount)
+            )
+
+            is TimerStatus.Idle -> BreakKind.SHORT
+        }
         _state.value = TimerStatus.Snoozed(
             remainingSeconds = seconds,
             totalSeconds = seconds,
             deadlineTimestampMs = timeProvider() + seconds * 1000L,
-            isLongBreak = pendingLongBreak
+            kind = pendingKind
         )
     }
 
@@ -253,10 +279,10 @@ class VisionTimerEngine(
         if (!_isSessionActive) return
         val completedBreak = _state.value as? TimerStatus.RestBreak
         if (completedBreak != null) {
-            if (completedBreak.isLongBreak || !prefs.longBreaksEnabled) {
+            if (LongBreakPolicy.resetsCycleOnCompletion(completedBreak.kind, rules)) {
                 resetLongCycle()
             } else {
-                shortBreakCount = (shortBreakCount + 1).coerceAtMost(prefs.longBreakIntervalCycles - 1)
+                shortBreakCount = LongBreakPolicy.countAfterShortCompletion(rules, shortBreakCount)
             }
         }
         val isScreenCurrentlyOff = screenOffTimestampMs > 0L
@@ -269,19 +295,21 @@ class VisionTimerEngine(
     fun triggerBreak() {
         if (!_isSessionActive) return
         val current = _state.value
-        val isLongBreak = if (current is TimerStatus.Snoozed) {
-            current.isLongBreak && prefs.longBreaksEnabled
+        val kind = if (current is TimerStatus.Snoozed) {
+            LongBreakPolicy.pendingKind(current.kind, rules, dueFromWorking = false)
+        } else if (LongBreakPolicy.isDue(rules, shortBreakCount)) {
+            BreakKind.LONG
         } else {
-            isLongBreakDue()
+            BreakKind.SHORT
         }
-        val seconds = if (isLongBreak) prefs.longBreakDurationMinutes * 60 else prefs.restDurationSeconds
-        val ideaId = if (isLongBreak) ideaPicker.nextLong() else ideaPicker.nextShort()
+        val ideaId = if (kind.isLong) ideaDeck.nextLong() else ideaDeck.nextShort()
+        val plan = BreakPlanFactory.plan(kind, rules, ideaId)
         _state.value = TimerStatus.RestBreak(
-            remainingSeconds = seconds,
-            totalSeconds = seconds,
+            remainingSeconds = plan.durationSeconds,
+            totalSeconds = plan.durationSeconds,
             breakStartedTimestampMs = timeProvider(),
-            isLongBreak = isLongBreak,
-            ideaId = ideaId
+            kind = plan.kind,
+            ideaId = plan.ideaId
         )
     }
 
@@ -333,7 +361,7 @@ class VisionTimerEngine(
         }
     }
 
-    private fun workTotalSeconds(): Int = prefs.workDurationMinutes * 60
+    private fun workTotalSeconds(): Int = rules.workTotalSeconds
 
     private fun freshWorking(pauseReason: PauseReason): TimerStatus.Working {
         val totalSec = workTotalSeconds()
@@ -356,18 +384,12 @@ class VisionTimerEngine(
         }
     }
 
-    private fun isLongBreakDue(): Boolean = prefs.longBreaksEnabled && shortBreakCount + 1 >= prefs.longBreakIntervalCycles
-
     private fun resetLongCycle() {
         shortBreakCount = 0
     }
 
     private fun normalizeLongCycle() {
-        shortBreakCount = if (!prefs.longBreaksEnabled) {
-            0
-        } else {
-            shortBreakCount.coerceIn(0, prefs.longBreakIntervalCycles - 1)
-        }
+        shortBreakCount = LongBreakPolicy.normalizedCount(rules, shortBreakCount)
     }
 
     private fun ceilSeconds(ms: Long): Int = ((ms + 999L) / 1000L).toInt()

@@ -115,7 +115,7 @@ class VisionTimerService : Service() {
 
         val repo = PreferencesRepositoryImpl(applicationContext.dataStore)
         sessionStore = SessionStore(applicationContext.sessionDataStore)
-        engine = VisionTimerEngine(currentPrefs)
+        engine = VisionTimerEngine(currentPrefs, timeProvider = { SystemClock.elapsedRealtime() })
         val storeImpl = instanceTimerStateStore as TimerStateStoreImpl
         timerStateStore = storeImpl
         timerStateMutator = storeImpl
@@ -220,8 +220,8 @@ class VisionTimerService : Service() {
             bootCount = currentBootCount(),
             screenOffAtMs = engine.screenOffAtMs,
             shortBreaksSinceLongBreak = engine.shortBreaksSinceLongBreak,
-            lastShortIdeaId = engine.lastShortIdeaId,
-            lastLongIdeaId = engine.lastLongIdeaId
+            lastShortIdeaId = engine.lastShortIdeaId?.wireId,
+            lastLongIdeaId = engine.lastLongIdeaId?.wireId
         )
         applicationScope.launch(SessionWriteLane.dispatcher) {
             runCatchingCancellable { sessionStore.save(snapshot) }
@@ -605,7 +605,7 @@ class VisionTimerService : Service() {
                         strictMode = currentPrefs.strictMode,
                         snoozeMinutes = currentPrefs.snoozeMinutes,
                         appTheme = currentPrefs.appTheme,
-                        isLongBreak = status.isLongBreak,
+                        kind = status.kind,
                         ideaId = status.ideaId,
                         showSuggestion = currentPrefs.breakSuggestionsEnabled,
                         onSkip = { if (!sessionStopped) completeBreakGated(fromBreakUi = true) },

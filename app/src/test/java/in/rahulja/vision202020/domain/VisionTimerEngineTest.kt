@@ -446,7 +446,7 @@ class VisionTimerEngineTest {
                 bootCount = 1,
                 screenOffAtMs = 0L,
                 shortBreaksSinceLongBreak = 0,
-                lastShortIdeaId = last,
+                lastShortIdeaId = last.wireId,
                 lastLongIdeaId = null
             )
         )

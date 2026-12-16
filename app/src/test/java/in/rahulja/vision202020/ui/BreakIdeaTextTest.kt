@@ -51,10 +51,11 @@ class BreakIdeaTextTest {
     }
 
     @Test
-    fun unknownAndNullIdsResolveToNullForFallback() {
+    fun nullIdsResolveToNullForFallback() {
+        // Unknown persisted IDs decode to a null idea (see codec tests), so the
+        // typed mapping only ever has to resolve the null fallback case.
         assertNull(BreakIdeaText.shortResourceId(null))
-        assertNull(BreakIdeaText.shortResourceId("removed_tip"))
-        assertNull(BreakIdeaText.longTitleResourceId("removed_long"))
-        assertNull(BreakIdeaText.longBodyResourceId("removed_long"))
+        assertNull(BreakIdeaText.longTitleResourceId(null))
+        assertNull(BreakIdeaText.longBodyResourceId(null))
     }
 }

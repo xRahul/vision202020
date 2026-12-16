@@ -11,13 +11,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowSystemClock
 
-/** Pins the default time provider to the monotonic clock; a wall-clock default would pass every fake-clock test. */
+/** Pins the platform-wired time provider to the monotonic clock; a wall-clock provider would pass every fake-clock test. The engine itself takes no clock default (pure domain); the service wires elapsedRealtime. */
 @RunWith(RobolectricTestRunner::class)
 class VisionTimerEngineDefaultClockTest {
 
     @Test
-    fun defaultProviderFollowsElapsedRealtime() {
-        val engine = VisionTimerEngine(UserPreferences(workDurationMinutes = 20))
+    fun wiredProviderFollowsElapsedRealtime() {
+        val engine = VisionTimerEngine(UserPreferences(workDurationMinutes = 20), timeProvider = { SystemClock.elapsedRealtime() })
         engine.start()
         val start = engine.state.value as TimerStatus.Working
 
@@ -37,7 +37,7 @@ class VisionTimerEngineDefaultClockTest {
      */
     @Test
     fun deadlinesLiveOnTheMonotonicTimebaseNotTheWallClock() {
-        val engine = VisionTimerEngine(UserPreferences(workDurationMinutes = 20))
+        val engine = VisionTimerEngine(UserPreferences(workDurationMinutes = 20), timeProvider = { SystemClock.elapsedRealtime() })
         engine.start()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(30))
         engine.tickSecond()

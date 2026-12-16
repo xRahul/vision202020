@@ -24,7 +24,9 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaId
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
+import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.ui.breakui.BreakIdeaText
 import `in`.rahulja.vision202020.ui.breakui.BreakScreenContent
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
@@ -60,8 +62,8 @@ class OverlayManager(private val context: Context) {
     internal val strictModeFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
     internal val snoozeMinutesFlow: MutableStateFlow<Int> = MutableStateFlow(5)
     internal val appThemeFlow: MutableStateFlow<AppThemeMode> = MutableStateFlow(AppThemeMode.OLED_BLACK)
-    internal val isLongBreakFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    internal val ideaIdFlow: MutableStateFlow<String?> = MutableStateFlow(null)
+    internal val kindFlow: MutableStateFlow<BreakKind> = MutableStateFlow(BreakKind.SHORT)
+    internal val ideaIdFlow: MutableStateFlow<BreakIdeaId?> = MutableStateFlow(null)
     internal val showSuggestionFlow: MutableStateFlow<Boolean> = MutableStateFlow(true)
 
     internal var currentLayoutParams: WindowManager.LayoutParams? = null
@@ -78,8 +80,8 @@ class OverlayManager(private val context: Context) {
         strictMode: Boolean = false,
         snoozeMinutes: Int = 5,
         appTheme: AppThemeMode = AppThemeMode.OLED_BLACK,
-        isLongBreak: Boolean = false,
-        ideaId: String? = null,
+        kind: BreakKind = BreakKind.SHORT,
+        ideaId: BreakIdeaId? = null,
         showSuggestion: Boolean = true,
         onSkip: () -> Unit,
         onSnooze: () -> Unit
@@ -89,7 +91,7 @@ class OverlayManager(private val context: Context) {
         snoozeMinutesFlow.value = snoozeMinutes
         appThemeFlow.value = appTheme
         totalSecondsFlow.value = totalSeconds
-        isLongBreakFlow.value = isLongBreak
+        kindFlow.value = kind
         ideaIdFlow.value = ideaId
         showSuggestionFlow.value = showSuggestion
 
@@ -139,7 +141,8 @@ class OverlayManager(private val context: Context) {
                 val strictMode by strictModeFlow.collectAsStateWithLifecycle()
                 val snoozeMinutes by snoozeMinutesFlow.collectAsStateWithLifecycle()
                 val overlayTotalSeconds by totalSecondsFlow.collectAsStateWithLifecycle()
-                val isLongBreak by isLongBreakFlow.collectAsStateWithLifecycle()
+                val kind by kindFlow.collectAsStateWithLifecycle()
+                val isLongBreak = kind.isLong
                 val ideaId by ideaIdFlow.collectAsStateWithLifecycle()
                 val showSuggestion by showSuggestionFlow.collectAsStateWithLifecycle()
                 val shortRes = BreakIdeaText.shortResourceId(ideaId)
