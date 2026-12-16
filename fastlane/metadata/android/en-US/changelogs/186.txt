@@ -1,0 +1,2 @@
+- add rotating suggestions and opt-in long breaks
+- update release workflow test pins to current workflow (#11)
