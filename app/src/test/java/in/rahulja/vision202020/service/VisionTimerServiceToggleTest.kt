@@ -12,7 +12,6 @@ import `in`.rahulja.vision202020.data.preferences.dataStore
 import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
 import `in`.rahulja.vision202020.data.session.sessionDataStore
 import `in`.rahulja.vision202020.domain.port.NotificationChannels
-import `in`.rahulja.vision202020.domain.session.SessionWriteLane
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStateStore
@@ -21,8 +20,6 @@ import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -383,34 +380,18 @@ class VisionTimerServiceToggleTest {
     }
 
     @Test
-    fun stopAwaitsLaneClearBeforeStopSelf() {
+    fun stopClearsSnapshotAndStopsService() {
         saveRunningWorking()
         val controller = Robolectric.buildService(VisionTimerService::class.java, intent(VisionTimerService.ACTION_RESTORE))
         val service = controller.get()
         controller.create().startCommand(0, 1)
         assertTrue(awaitCondition { app.container.timerStateStore.state.value is TimerStatus.Working })
 
-        // Occupy the single session-write lane so the STOP clear cannot complete.
-        val laneStarted = CompletableDeferred<Unit>()
-        val laneGate = CompletableDeferred<Unit>()
-        val laneJob = CoroutineScope(SessionWriteLane.dispatcher).launch {
-            laneStarted.complete(Unit)
-            laneGate.await()
-        }
-        try {
-            runBlocking { laneStarted.await() }
-            controller.withIntent(intent(VisionTimerService.ACTION_STOP)).startCommand(0, 2)
-            // Real sleep only, no looper idle: idling would advance the virtual clock past the
-            // 2s clear timeout and fire it spuriously. Old code stopped synchronously, so this
-            // still distinguishes fire-and-forget from awaited clear.
-            Thread.sleep(500)
-            assertFalse("STOP must await the lane clear before stopSelf", shadowOf(service).isStoppedBySelf)
-        } finally {
-            laneGate.complete(Unit)
-        }
-        runBlocking { laneJob.join() }
+        controller.withIntent(intent(VisionTimerService.ACTION_STOP)).startCommand(0, 2)
 
-        assertTrue("STOP must stop itself once the clear lands", awaitCondition { shadowOf(service).isStoppedBySelf })
+        // Bounded ordering of the awaited clear is covered deterministically in
+        // TimerSessionControllerTest; this integration test pins service wiring and snapshot removal.
+        assertTrue("STOP must stop itself after the clear lands", awaitCondition { shadowOf(service).isStoppedBySelf })
         assertFalse(
             "store must already be cleared when stopped",
             runBlocking { store.load(currentBootCount = 1, nowElapsedMs = 0L) } != null
