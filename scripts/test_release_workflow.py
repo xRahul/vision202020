@@ -4,9 +4,8 @@ import re
 import unittest
 from pathlib import Path
 
-WORKFLOW = (
-    Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
-)
+WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+WORKFLOW = WORKFLOWS / "release.yml"
 ATTEST_PIN = "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
 
 
@@ -24,11 +23,22 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("prepare-release:", self.text)
         self.assertIn("build-and-release:", self.text)
 
+    def test_required_check_workflows_are_dispatchable(self) -> None:
+        for name in ("ci.yml", "dependency-review.yml", "osv.yml", "gitleaks.yml"):
+            text = (WORKFLOWS / name).read_text(encoding="utf-8")
+            self.assertIn("workflow_dispatch:", text, f"{name} needs workflow_dispatch for release PR checks")
+        dep_review = (WORKFLOWS / "dependency-review.yml").read_text(encoding="utf-8")
+        self.assertIn("base-ref:", dep_review)
+        self.assertIn("head-ref:", dep_review)
+
     def test_prepare_job_gates_and_dispatches(self) -> None:
         self.assertIn("github.ref_type == 'branch'", self.prepare)
-        self.assertIn("git push --atomic", self.prepare)
+        self.assertIn("gh pr create", self.prepare)
+        self.assertIn("gh pr merge", self.prepare)
+        self.assertIn("gh workflow run ci.yml --ref", self.prepare)
         self.assertIn("gh workflow run release.yml --ref", self.prepare)
         self.assertIn("actions: write", self.prepare)
+        self.assertIn("pull-requests: write", self.prepare)
         self.assertIn("git ls-remote --tags origin", self.prepare)
 
     def test_build_job_is_tag_only_and_attests(self) -> None:
@@ -39,24 +49,33 @@ class ReleaseWorkflowTest(unittest.TestCase):
         for forbidden in ("git push", "git commit", "git tag -a", "checkout -B main"):
             self.assertNotIn(forbidden, self.build)
 
-    def test_prepare_verifies_before_push_before_dispatch(self) -> None:
+    def test_prepare_verifies_branch_pr_and_tag_order(self) -> None:
         # Normalize case/quotes: YAML runs `"$APKSIGNER" verify ...`.
         normalized = self.prepare.lower().replace('"', "")
         verify = normalized.index("apksigner verify")
-        push = normalized.index("git push --atomic")
+        push_branch = normalized.index("git push origin head:refs/heads/$branch")
+        merge = normalized.index("gh pr merge")
+        push_tag = normalized.index("git push origin refs/tags/$tag_name")
         dispatch = normalized.index("gh workflow run release.yml --ref")
         self.assertLess(
             verify,
-            push,
+            push_branch,
             "prepare-release must verify the signed APK (apksigner verify) "
-            "before git push --atomic; never push an unverified tag",
+            "before pushing the release PR branch",
         )
+        self.assertLess(push_branch, merge, "release branch must be pushed before PR merge")
+        self.assertLess(merge, push_tag, "tag must be pushed only after the release PR merges")
         self.assertLess(
-            push,
+            push_tag,
             dispatch,
-            "prepare-release must git push --atomic before dispatching the "
+            "prepare-release must push the tag before dispatching the "
             "tag build (gh workflow run release.yml --ref) at the pushed tag",
         )
+
+    def test_prepare_never_pushes_main_directly(self) -> None:
+        self.assertNotIn("git push --atomic", self.prepare)
+        self.assertNotIn("refs/heads/main", self.prepare)
+        self.assertNotIn("push origin main", self.prepare)
 
     def test_build_job_has_no_git_count_fallback(self) -> None:
         self.assertNotIn(
@@ -135,7 +154,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_prepare_generates_sbom_before_push(self) -> None:
         sbom = self.prepare.index("cyclonedxBom")
-        push = self.prepare.index("git push --atomic")
+        push = self.prepare.index("git push origin \"HEAD:refs/heads/$BRANCH\"")
         self.assertLess(sbom, push)
 
     def test_fdroid_recipe_commit_not_masked_and_verified_in_build(self) -> None:
