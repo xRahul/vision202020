@@ -37,9 +37,10 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import `in`.rahulja.vision202020.R
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
+import `in`.rahulja.vision202020.app.appContainer
+import `in`.rahulja.vision202020.domain.settings.STRICT_SAFE_PREFERENCES
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.service.runCatchingCancellable
@@ -60,23 +61,22 @@ class VisionGlanceWidget : GlanceAppWidget() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val prefsFlow = PreferencesRepositoryImpl(context.dataStore).preferencesFlow
+        val container = context.appContainer()
+        val prefsFlow = container.preferencesRepository.preferencesFlow
         // Read the real strict flag up front so the first composition never assumes non-strict.
         // Use first() with timeout to avoid blocking provideGlance indefinitely (ANR risk on slow DataStore).
         val initialPrefs = runCatchingCancellable<UserPreferences> {
-            withTimeoutOrNull(500L) { prefsFlow.first() } ?: UserPreferences(strictMode = true)
-        }.getOrDefault(UserPreferences(strictMode = true))
+            withTimeoutOrNull(500L) { prefsFlow.first() } ?: STRICT_SAFE_PREFERENCES
+        }.getOrDefault(STRICT_SAFE_PREFERENCES)
         // Composition needs a value: on read failure emit safe strict prefs (never non-strict defaults).
-        val safePrefsFlow = prefsFlow.catch { exception ->
-            if (exception is CancellationException) throw exception
+        val safePrefsFlow = prefsFlow.strictSafeOnError(onError = { exception ->
             Log.w(TAG, "Preferences read failed; using strict defaults", exception)
-            emit(UserPreferences(strictMode = true))
-        }
+        })
 
         // Hoisted out of composition (lint): sample at the service's widget-update interval
         // so in-composition collection cannot recompose on every 1s tick.
-        val sampledStatus = VisionTimerService.timerStatus.sample(VisionTimerService.WIDGET_UPDATE_INTERVAL_MS)
-        val initialStatus = VisionTimerService.timerStatus.value
+        val sampledStatus = container.timerStateStore.state.sample(VisionTimerService.WIDGET_UPDATE_INTERVAL_MS)
+        val initialStatus = container.timerStateStore.state.value
         provideContent {
             val status by sampledStatus.collectAsState(initial = initialStatus)
             val prefs by safePrefsFlow.collectAsState(initial = initialPrefs)
@@ -138,7 +138,7 @@ class VisionGlanceWidget : GlanceAppWidget() {
 
 class WidgetToggleActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        if (!VisionTimerService.toggle(context)) notifyToggleDenied(context)
+        if (!context.appContainer().timerCommands.toggle()) notifyToggleDenied(context)
     }
 }
 

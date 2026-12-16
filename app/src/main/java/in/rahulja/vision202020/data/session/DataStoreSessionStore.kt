@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import `in`.rahulja.vision202020.data.session.SessionSnapshotCodec
+import `in`.rahulja.vision202020.domain.port.SessionRepository
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
@@ -20,7 +21,7 @@ val Context.sessionDataStore: DataStore<Preferences> by preferencesDataStore(nam
  * Persists the active session so a process death or OS service restart resumes the
  * same countdown instead of silently dropping it.
  */
-class SessionStore(private val dataStore: DataStore<Preferences>) {
+class DataStoreSessionStore(private val dataStore: DataStore<Preferences>) : SessionRepository {
 
     /**
      * Returns the saved session only if its bootCount equals currentBootCount. A current boot
@@ -28,7 +29,10 @@ class SessionStore(private val dataStore: DataStore<Preferences>) {
      * the BOOT_COMPLETED clear plus a real bootCount is the normal path) — a saved -1 also
      * mismatches any real current count. A future screenOffAtMs always rejects.
      */
-    suspend fun load(currentBootCount: Int, nowElapsedMs: Long = SystemClock.elapsedRealtime()): SessionSnapshot? {
+    // Convenience load stamping the current monotonic time at the platform boundary.
+    suspend fun load(currentBootCount: Int): SessionSnapshot? = load(currentBootCount, SystemClock.elapsedRealtime())
+
+    override suspend fun load(currentBootCount: Int, nowElapsedMs: Long): SessionSnapshot? {
         if (currentBootCount == -1) return null
         val raw = dataStore.data.first()[Keys.SESSION]
         val snapshot = SessionSnapshotCodec.decode(raw) ?: return null
@@ -58,13 +62,13 @@ class SessionStore(private val dataStore: DataStore<Preferences>) {
         return snapshot
     }
 
-    suspend fun save(snapshot: SessionSnapshot) {
+    override suspend fun save(snapshot: SessionSnapshot) {
         dataStore.edit { preferences ->
             preferences[Keys.SESSION] = SessionSnapshotCodec.encode(snapshot)
         }
     }
 
-    suspend fun clear() {
+    override suspend fun clear() {
         dataStore.edit { preferences ->
             preferences.remove(Keys.SESSION)
         }

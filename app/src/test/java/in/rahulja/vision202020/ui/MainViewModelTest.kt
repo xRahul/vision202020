@@ -1,11 +1,12 @@
 package `in`.rahulja.vision202020.ui
 
 import android.util.Log
-import `in`.rahulja.vision202020.data.PreferencesRepository
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.PreferencesRepository
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
+import `in`.rahulja.vision202020.domain.timer.TimerStateStoreImpl
 import `in`.rahulja.vision202020.ui.main.MainViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -58,7 +59,7 @@ class MainViewModelTest {
 
     @Test
     fun testInitialPreferencesLoaded() = runTest(testDispatcher) {
-        val viewModel = MainViewModel(mockRepository)
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
 
         val loadedPrefs = viewModel.userPreferences.first()
         assertEquals(20, loadedPrefs.workDurationMinutes)
@@ -67,7 +68,7 @@ class MainViewModelTest {
 
     @Test
     fun testUpdateEnforcementModeDispatchesToRepo() = runTest(testDispatcher) {
-        val viewModel = MainViewModel(mockRepository)
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
         viewModel.setEnforcementMode(EnforcementMode.NOTIFICATION_ONLY)
 
         coVerify { mockRepository.updateEnforcementMode(EnforcementMode.NOTIFICATION_ONLY) }
@@ -75,7 +76,7 @@ class MainViewModelTest {
 
     @Test
     fun testUpdateVibrationIntensityDispatchesToRepo() = runTest(testDispatcher) {
-        val viewModel = MainViewModel(mockRepository)
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
         viewModel.setVibrationIntensity(VibrationIntensity.HIGH)
 
         coVerify { mockRepository.updateVibrationIntensity(VibrationIntensity.HIGH) }
@@ -86,7 +87,7 @@ class MainViewModelTest {
         mockkStatic(Log::class)
         every { Log.w(any(), any(), any()) } returns 0
         every { mockRepository.preferencesFlow } returns flow { throw IOException("corrupt") }
-        val viewModel = MainViewModel(mockRepository)
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
         val event = backgroundScope.async { viewModel.preferencesErrorEvents.first() }
         val collectJob = backgroundScope.launch { viewModel.userPreferences.collect { } }
         try {
@@ -106,7 +107,7 @@ class MainViewModelTest {
             emit(UserPreferences(workDurationMinutes = 25, strictMode = false))
             throw IllegalStateException("corrupt type")
         }
-        val viewModel = MainViewModel(mockRepository)
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
         val event = backgroundScope.async { viewModel.preferencesErrorEvents.first() }
         val collectJob = backgroundScope.launch { viewModel.userPreferences.collect { } }
         try {
@@ -124,7 +125,7 @@ class MainViewModelTest {
         mockkStatic(Log::class)
         every { Log.w(any(), any(), any()) } returns 0
         try {
-            val viewModel = MainViewModel(mockRepository)
+            val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
             val events = mutableListOf<Unit>()
             val collectJob = backgroundScope.launch { viewModel.preferencesErrorEvents.collect { events.add(Unit) } }
             try {
@@ -153,7 +154,7 @@ class MainViewModelTest {
 
     @Test
     fun testUpdateAppThemeDispatchesToRepo() = runTest(testDispatcher) {
-        val viewModel = MainViewModel(mockRepository)
+        val viewModel = MainViewModel(mockRepository, TimerStateStoreImpl())
         viewModel.setAppTheme(AppThemeMode.OLED_BLACK)
 
         coVerify { mockRepository.updateAppTheme(AppThemeMode.OLED_BLACK) }

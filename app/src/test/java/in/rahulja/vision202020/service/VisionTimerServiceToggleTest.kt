@@ -6,9 +6,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.data.session.SessionStore
+import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
+import `in`.rahulja.vision202020.data.preferences.dataStore
+import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
 import `in`.rahulja.vision202020.data.session.SessionWriteLane
 import `in`.rahulja.vision202020.data.session.sessionDataStore
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
@@ -36,7 +36,7 @@ import org.robolectric.Shadows.shadowOf
 class VisionTimerServiceToggleTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val store = SessionStore(context.sessionDataStore)
+    private val store = DataStoreSessionStore(context.sessionDataStore)
 
     @Before
     fun setUp() {
@@ -144,7 +144,7 @@ class VisionTimerServiceToggleTest {
     @Test
     fun strictCompleteDuringRestoreIsGatedByStoredPrefs() {
         runBlocking {
-            PreferencesRepositoryImpl(context.dataStore).updateStrictMode(true)
+            DataStorePreferencesRepository(context.dataStore).updateStrictMode(true)
             store.save(
                 SessionSnapshot(
                     status = TimerStatus.RestBreak(
@@ -228,7 +228,7 @@ class VisionTimerServiceToggleTest {
     /** Restores a live break with strict mode on and returns the running service. */
     private fun startStrictBreak(strict: Boolean = true): VisionTimerService {
         runBlocking {
-            PreferencesRepositoryImpl(context.dataStore).updateStrictMode(strict)
+            DataStorePreferencesRepository(context.dataStore).updateStrictMode(strict)
             store.save(
                 SessionSnapshot(
                     status = TimerStatus.RestBreak(

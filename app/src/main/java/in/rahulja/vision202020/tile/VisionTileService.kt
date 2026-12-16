@@ -11,11 +11,10 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
 import `in`.rahulja.vision202020.R
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
+import `in`.rahulja.vision202020.app.appContainer
+import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.service.NotificationHelper
-import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.service.runCatchingCancellable
 import `in`.rahulja.vision202020.ui.breakui.BreakLauncher
 import `in`.rahulja.vision202020.ui.main.MainActivity
@@ -48,14 +47,17 @@ open class VisionTileService : TileService() {
         strictMode = true
         observerJob?.cancel()
         observerJob = serviceScope.launch {
-            VisionTimerService.timerStatus.collect { status ->
+            appContainer().timerStateStore.state.collect { status ->
                 updateTile(status)
             }
         }
         strictJob?.cancel()
         strictJob = serviceScope.launch {
             runCatchingCancellable {
-                PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow
+                appContainer().preferencesRepository.preferencesFlow
+                    .strictSafeOnError(onError = { exception ->
+                        Log.w(TAG, "Preferences read failed; forcing strict mode", exception)
+                    })
                     .map { it.strictMode }
                     .distinctUntilChanged()
                     .collect { strictMode = it }
@@ -77,13 +79,13 @@ open class VisionTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (strictMode && VisionTimerService.timerStatus.value is TimerStatus.RestBreak) {
+        if (strictMode && appContainer().timerStateStore.state.value is TimerStatus.RestBreak) {
             // Strict mode: a tap must not skip. The break screen owns the hold-to-skip.
             val openBreak = Runnable { launchActivityInternal(BreakLauncher.intent(this@VisionTileService)) }
             if (isDeviceLockedInternal()) runUnlockedInternal(openBreak) else openBreak.run()
             return
         }
-        if (!VisionTimerService.toggle(applicationContext)) {
+        if (!appContainer().timerCommands.toggle()) {
             // Foreground service start denied: update tile to INACTIVE immediately, then open MainActivity.
             qsTile?.apply {
                 state = Tile.STATE_INACTIVE

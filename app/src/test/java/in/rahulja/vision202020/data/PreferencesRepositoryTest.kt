@@ -7,9 +7,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.settings.PreferenceLimits
+import `in`.rahulja.vision202020.domain.settings.PreferencesRepository
 import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
 import io.mockk.every
 import io.mockk.mockk
@@ -56,7 +58,7 @@ class PreferencesRepositoryTest {
             scope = testScope,
             produceFile = { tmpFolder.newFile("test_preferences.preferences_pb") }
         )
-        repository = PreferencesRepositoryImpl(dataStore)
+        repository = DataStorePreferencesRepository(dataStore)
     }
 
     @After
@@ -130,7 +132,7 @@ class PreferencesRepositoryTest {
         try {
             val failingDataStore = mockk<DataStore<Preferences>>(relaxed = true)
             every { failingDataStore.data } returns flow { throw IOException("corrupt") }
-            val failingRepository = PreferencesRepositoryImpl(failingDataStore)
+            val failingRepository = DataStorePreferencesRepository(failingDataStore)
             try {
                 failingRepository.preferencesFlow.first()
                 fail("expected IOException")

@@ -1,7 +1,8 @@
 package `in`.rahulja.vision202020.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.session.SessionStore
+import `in`.rahulja.vision202020.data.preferences.dataStore
+import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
 import `in`.rahulja.vision202020.data.session.sessionDataStore
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
@@ -23,7 +24,7 @@ class SessionStoreWiringTest {
         val prefsBefore = context.dataStore.data.first().asMap()
 
         val snapshot = SessionSnapshot(TimerStatus.Idle, isSessionActive = false, bootCount = 1, screenOffAtMs = 0L)
-        val store = SessionStore(context.sessionDataStore)
+        val store = DataStoreSessionStore(context.sessionDataStore)
 
         store.save(snapshot)
 

@@ -4,12 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.data.session.SessionStore
+import `in`.rahulja.vision202020.app.appContainer
 import `in`.rahulja.vision202020.data.session.SessionWriteLane
-import `in`.rahulja.vision202020.data.session.currentBootCount
-import `in`.rahulja.vision202020.data.session.sessionDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,8 +41,9 @@ open class BootReceiver : BroadcastReceiver() {
     }
 
     internal open suspend fun handle(context: Context, action: String) {
-        val sessionStore = SessionStore(context.applicationContext.sessionDataStore)
-        val repository = PreferencesRepositoryImpl(context.applicationContext.dataStore)
+        val container = context.appContainer()
+        val sessionStore = container.sessionStore
+        val repository = container.preferencesRepository
         // Clear the snapshot on the shared write lane FIRST for both actions, before any
         // preference read, so no older save can land after the clear and no read failure can
         // skip it. On BOOT_COMPLETED elapsedRealtime restarted, so any saved session is from
@@ -58,7 +55,7 @@ open class BootReceiver : BroadcastReceiver() {
         }
         val prefs = repository.preferencesFlow.first()
         if (prefs.startOnBoot) {
-            VisionTimerService.start(context)
+            container.timerCommands.start()
         }
     }
 

@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.data
+package `in`.rahulja.vision202020.data.preferences
 
 import android.content.Context
 import android.util.Log
@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.settings.PreferenceLimits
+import `in`.rahulja.vision202020.domain.settings.PreferencesRepository
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
 import java.io.IOException
@@ -21,28 +22,10 @@ import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "vision_preferences")
 
-interface PreferencesRepository {
-    val preferencesFlow: Flow<UserPreferences>
-    suspend fun updateWorkDuration(minutes: Int)
-    suspend fun updateRestDuration(seconds: Int)
-    suspend fun updateNaturalBreakMinutes(minutes: Int)
-    suspend fun updateSnoozeMinutes(minutes: Int)
-    suspend fun updateEnforcementMode(mode: EnforcementMode)
-    suspend fun updateStrictMode(enabled: Boolean)
-    suspend fun updateSoundEnabled(enabled: Boolean)
-    suspend fun updateVibrationIntensity(intensity: VibrationIntensity)
-    suspend fun updateAppTheme(theme: AppThemeMode)
-    suspend fun updateStartOnBoot(enabled: Boolean)
-    suspend fun updateLongBreaksEnabled(enabled: Boolean)
-    suspend fun updateLongBreakIntervalCycles(cycles: Int)
-    suspend fun updateLongBreakDurationMinutes(minutes: Int)
-    suspend fun updateBreakSuggestionsEnabled(enabled: Boolean)
-}
-
-class PreferencesRepositoryImpl(private val dataStore: DataStore<Preferences>) : PreferencesRepository {
+class DataStorePreferencesRepository(private val dataStore: DataStore<Preferences>) : PreferencesRepository {
 
     private companion object {
-        const val TAG = "PreferencesRepository"
+        const val TAG = "DataStorePreferencesRepository"
     }
 
     private object PreferencesKeys {

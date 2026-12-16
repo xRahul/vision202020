@@ -9,9 +9,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.data.session.SessionStore
+import `in`.rahulja.vision202020.data.preferences.DataStorePreferencesRepository
+import `in`.rahulja.vision202020.data.preferences.dataStore
+import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
 import `in`.rahulja.vision202020.data.session.sessionDataStore
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
@@ -37,7 +37,7 @@ import org.robolectric.shadows.ShadowSettings
 class VisionTimerServiceLifecycleTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val store = SessionStore(context.sessionDataStore)
+    private val store = DataStoreSessionStore(context.sessionDataStore)
 
     @Before
     fun setUp() {
@@ -71,7 +71,7 @@ class VisionTimerServiceLifecycleTest {
     fun destroyWhileOverlayShowing_clearsShowingSynchronously() {
         lockKeyguard(true)
         runBlocking {
-            PreferencesRepositoryImpl(context.dataStore).updateEnforcementMode(EnforcementMode.BLOCKER_OVERLAY)
+            DataStorePreferencesRepository(context.dataStore).updateEnforcementMode(EnforcementMode.BLOCKER_OVERLAY)
             store.save(
                 SessionSnapshot(
                     status = TimerStatus.RestBreak(

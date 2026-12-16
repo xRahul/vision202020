@@ -17,14 +17,15 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.glance.appwidget.updateAll
 import `in`.rahulja.vision202020.VisionApplication
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.data.session.SessionStore
+import `in`.rahulja.vision202020.app.appContainer
 import `in`.rahulja.vision202020.data.session.SessionWriteLane
 import `in`.rahulja.vision202020.data.session.currentBootCount
-import `in`.rahulja.vision202020.data.session.sessionDataStore
+import `in`.rahulja.vision202020.domain.port.SessionRepository
 import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.PreferencesRepository
+import `in`.rahulja.vision202020.domain.settings.STRICT_SAFE_PREFERENCES
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimerStateMutator
@@ -74,7 +75,8 @@ class VisionTimerService : Service() {
     private lateinit var soundAlertHelper: SoundAlertHelper
     private lateinit var engine: VisionTimerEngine
     private lateinit var screenReceiver: ScreenStateReceiver
-    private lateinit var sessionStore: SessionStore
+    private lateinit var sessionStore: SessionRepository
+    private lateinit var preferencesRepository: PreferencesRepository
 
     /** Read-only state for observers (UI, tile, widget, overlay). */
     internal lateinit var timerStateStore: TimerStateStore
@@ -82,7 +84,7 @@ class VisionTimerService : Service() {
     /** Write-only mutator for the service. */
     private lateinit var timerStateMutator: TimerStateMutator
 
-    private var currentPrefs = UserPreferences(strictMode = true)
+    private var currentPrefs = STRICT_SAFE_PREFERENCES
     private var previousStatus: TimerStatus? = null
     private var lastWidgetUpdateMs: Long = 0L
     private var lastTimerNotificationKey: String? = null
@@ -113,10 +115,12 @@ class VisionTimerService : Service() {
         overlayManager = OverlayManager(this)
         soundAlertHelper = SoundAlertHelper(this)
 
-        val repo = PreferencesRepositoryImpl(applicationContext.dataStore)
-        sessionStore = SessionStore(applicationContext.sessionDataStore)
-        engine = VisionTimerEngine(currentPrefs, timeProvider = { SystemClock.elapsedRealtime() })
-        val storeImpl = instanceTimerStateStore as TimerStateStoreImpl
+        val container = appContainer()
+        val repo = container.preferencesRepository
+        preferencesRepository = repo
+        sessionStore = container.sessionStore
+        engine = container.newEngine(currentPrefs)
+        val storeImpl = container.timerStateStoreImpl
         timerStateStore = storeImpl
         timerStateMutator = storeImpl
         engine.onBreakCompleted = { audible ->
@@ -159,14 +163,12 @@ class VisionTimerService : Service() {
         serviceScope.launch {
             runCatchingCancellable {
                 repo.preferencesFlow
-                    .catch { exception ->
-                        if (exception is CancellationException) throw exception
+                    // Fail closed and frozen: strict-safe prefs replace last-known (a retained
+                    // strictMode=false would fail the gate/notification/overlay open), and the
+                    // collector then completes — no recollect/retry loop.
+                    .strictSafeOnError(onError = { exception ->
                         Log.w(TAG, "Preferences read failed; applying strict-safe preferences", exception)
-                        // Fail closed and frozen: strict-safe prefs replace last-known (a retained
-                        // strictMode=false would fail the gate/notification/overlay open), and the
-                        // collector then completes — no recollect/retry loop.
-                        emit(UserPreferences(strictMode = true))
-                    }
+                    })
                     .collect { prefs ->
                         val enforcementChanged = prefs.enforcementMode != currentPrefs.enforcementMode
                         val breakPresentationChanged = prefs.strictMode != currentPrefs.strictMode ||
@@ -521,11 +523,11 @@ class VisionTimerService : Service() {
             // (already foreground) alive forever. Null + no explicit command = timeout.
             val loaded = withTimeoutOrNull(RESTORE_TIMEOUT_MS) {
                 beforeRestoreLoad?.invoke()
-                val snapshot = runCatchingCancellable { sessionStore.load(currentBootCount()) }.getOrNull()
+                val snapshot = runCatchingCancellable { sessionStore.load(currentBootCount(), SystemClock.elapsedRealtime()) }.getOrNull()
                 if (explicitCommandReceived) return@withTimeoutOrNull null
                 beforeRestorePreferences?.invoke()
                 val prefs = runCatchingCancellable {
-                    PreferencesRepositoryImpl(applicationContext.dataStore).preferencesFlow.first()
+                    preferencesRepository.preferencesFlow.first()
                 }.getOrNull()
                 if (explicitCommandReceived) return@withTimeoutOrNull null
                 snapshot to prefs
@@ -727,15 +729,19 @@ class VisionTimerService : Service() {
 
         @Volatile private var activeInstance: VisionTimerService? = null
 
-        // Set in onCreate(); accessed by tile, widget, and UI for the live timer state.
-        private var instanceTimerStateStore: TimerStateStore = TimerStateStoreImpl()
+        // Compatibility accessor for the process-wide store owned by the application
+        // container. Production components read the container store directly; this
+        // remains for service tests and any pre-container-order access.
+        private val bootstrapTimerStateStore = TimerStateStoreImpl()
+        private val sharedTimerStateStore: TimerStateStoreImpl
+            get() = VisionApplication.instance?.timerStateStoreImpl ?: bootstrapTimerStateStore
         val timerStatus: StateFlow<TimerStatus>
-            get() = instanceTimerStateStore.state
+            get() = sharedTimerStateStore.state
 
         /** Test-only: directly set the timer state (bypasses engine). */
         @VisibleForTesting
         fun setTimerStateForTest(status: TimerStatus) {
-            (instanceTimerStateStore as TimerStateMutator).updateStatus(status)
+            sharedTimerStateStore.updateStatus(status)
         }
 
         fun start(context: Context) = send(context, ACTION_START)

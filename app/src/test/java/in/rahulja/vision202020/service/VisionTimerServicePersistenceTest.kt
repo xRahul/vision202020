@@ -7,7 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.session.SessionStore
+import `in`.rahulja.vision202020.data.session.DataStoreSessionStore
 import `in`.rahulja.vision202020.data.session.sessionDataStore
 import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import `in`.rahulja.vision202020.domain.timer.PauseReason
@@ -30,7 +30,7 @@ import org.robolectric.shadows.ShadowSystemClock
 class VisionTimerServicePersistenceTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val store = SessionStore(context.sessionDataStore)
+    private val store = DataStoreSessionStore(context.sessionDataStore)
 
     @Before
     fun setUp() {

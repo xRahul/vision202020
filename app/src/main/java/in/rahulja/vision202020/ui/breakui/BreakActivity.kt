@@ -16,11 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
+import `in`.rahulja.vision202020.app.appContainer
+import `in`.rahulja.vision202020.domain.settings.STRICT_SAFE_PREFERENCES
 import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.strictSafeOnError
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
-import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
@@ -38,22 +38,21 @@ class BreakActivity : ComponentActivity() {
             // Intentionally swallowed. Skip requires the visible Skip / hold-to-skip control.
         }
 
-        val repository = PreferencesRepositoryImpl(applicationContext.dataStore)
+        val container = appContainer()
         // Hoisted out of composition (lint). On any read failure emit strict-safe preferences so
         // a mid-stream failure cannot retain a loaded strictMode=false and authorize a skip;
         // null (still loading) stays unloaded until the first emission or this fallback.
-        val safePreferencesFlow = repository.preferencesFlow.catch { exception ->
-            if (exception is CancellationException) throw exception
-            Log.w(TAG, "Preferences read failed; keeping strict defaults", exception)
-            emit(UserPreferences(strictMode = true))
-        }
+        val safePreferencesFlow = container.preferencesRepository.preferencesFlow
+            .strictSafeOnError(onError = { exception ->
+                Log.w(TAG, "Preferences read failed; keeping strict defaults", exception)
+            })
 
         setContent {
-            val status by VisionTimerService.timerStatus.collectAsStateWithLifecycle()
+            val status by container.timerStateStore.state.collectAsStateWithLifecycle()
             // Null until DataStore emits: the defaults (strict on) must never authorize a skip.
             val loadedPreferences by safePreferencesFlow
                 .collectAsStateWithLifecycle<UserPreferences?>(initialValue = null)
-            val preferences = loadedPreferences ?: UserPreferences(strictMode = true)
+            val preferences = loadedPreferences ?: STRICT_SAFE_PREFERENCES
             // Only finish after a break was actually observed: a cold process starts at
             // Idle and must not close the screen before the service restores its state.
             var sawBreak by remember { mutableStateOf(status is TimerStatus.RestBreak) }
@@ -95,12 +94,12 @@ class BreakActivity : ComponentActivity() {
                     showSuggestion = preferences.breakSuggestionsEnabled,
                     onSkip = {
                         if (canSkip(loadedPreferences != null)) {
-                            if (breakStatus != null) VisionTimerService.completeBreak(this, fromBreakUi = true)
+                            if (breakStatus != null) container.timerCommands.completeBreak(fromBreakUi = true)
                             finish()
                         }
                     },
                     onSnooze = {
-                        if (breakStatus != null) VisionTimerService.snooze(this)
+                        if (breakStatus != null) container.timerCommands.snooze()
                         finish()
                     }
                 )

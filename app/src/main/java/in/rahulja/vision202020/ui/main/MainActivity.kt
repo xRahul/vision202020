@@ -16,10 +16,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.dataStore
+import `in`.rahulja.vision202020.app.appContainer
 import `in`.rahulja.vision202020.service.SoundAlertHelper
-import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.ui.settings.SettingsScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 
@@ -28,9 +26,10 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels(
         factoryProducer = {
             object : ViewModelProvider.Factory {
-                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T = MainViewModel(
-                    PreferencesRepositoryImpl(applicationContext.dataStore)
-                ) as T
+                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                    val container = appContainer()
+                    return MainViewModel(container.preferencesRepository, container.timerStateStore) as T
+                }
             }
         }
     )
@@ -93,12 +92,12 @@ class MainActivity : ComponentActivity() {
                         showFullScreenIntentCard = !permissionState.fullScreenIntent,
                         showBreakChannelCard = !permissionState.breakChannelEnabled,
                         showBatteryCard = !permissionState.ignoringBatteryOptimizations,
-                        onStart = { VisionTimerService.start(this) },
-                        onPause = { VisionTimerService.pause(this) },
-                        onResume = { VisionTimerService.resume(this) },
-                        onReset = { VisionTimerService.reset(this) },
-                        onStop = { VisionTimerService.stop(this) },
-                        onTriggerBreak = { VisionTimerService.triggerBreak(this) },
+                        onStart = { appContainer().timerCommands.start() },
+                        onPause = { appContainer().timerCommands.pause() },
+                        onResume = { appContainer().timerCommands.resume() },
+                        onReset = { appContainer().timerCommands.reset() },
+                        onStop = { appContainer().timerCommands.stop() },
+                        onTriggerBreak = { appContainer().timerCommands.triggerBreak() },
                         onOpenSettings = { isSettingsOpen = true },
                         onRequestOverlayPermission = { refreshPermissionStates() },
                         onRequestNotificationPermission = {
