@@ -3,12 +3,12 @@ package `in`.rahulja.vision202020.ui.main
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import `in`.rahulja.vision202020.data.AppThemeMode
-import `in`.rahulja.vision202020.data.EnforcementMode
 import `in`.rahulja.vision202020.data.PreferencesRepository
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.data.VibrationIntensity
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow

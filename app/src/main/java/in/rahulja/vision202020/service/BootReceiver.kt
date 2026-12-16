@@ -5,11 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.SessionStore
-import `in`.rahulja.vision202020.data.SessionWriteLane
-import `in`.rahulja.vision202020.data.currentBootCount
 import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.data.sessionDataStore
+import `in`.rahulja.vision202020.data.session.SessionStore
+import `in`.rahulja.vision202020.data.session.SessionWriteLane
+import `in`.rahulja.vision202020.data.session.currentBootCount
+import `in`.rahulja.vision202020.data.session.sessionDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

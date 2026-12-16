@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.domain
+package `in`.rahulja.vision202020.domain.ideas
 
 enum class BreakIdeaCategory {
     DISTANCE,

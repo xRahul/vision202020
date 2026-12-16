@@ -1,6 +1,9 @@
 package `in`.rahulja.vision202020.domain
-
-import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaCatalog
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

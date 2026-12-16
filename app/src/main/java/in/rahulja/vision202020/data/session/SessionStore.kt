@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.data
+package `in`.rahulja.vision202020.data.session
 
 import android.content.Context
 import android.os.SystemClock
@@ -7,10 +7,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import `in`.rahulja.vision202020.domain.PauseReason
-import `in`.rahulja.vision202020.domain.SessionSnapshot
-import `in`.rahulja.vision202020.domain.SessionSnapshotCodec
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.data.session.SessionSnapshotCodec
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import kotlinx.coroutines.flow.first
 
 /** Separate file so session saves never re-emit user preferences (and vice versa). */

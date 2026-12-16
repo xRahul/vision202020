@@ -12,8 +12,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.ui.main.MainScreen
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import org.junit.Rule

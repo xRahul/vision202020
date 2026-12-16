@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.service.quicksettings.Tile
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.domain.PauseReason
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.ui.breakui.BreakActivity
 import io.mockk.mockk

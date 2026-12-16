@@ -1,7 +1,12 @@
 package `in`.rahulja.vision202020.domain
-
-import `in`.rahulja.vision202020.data.EnforcementMode
-import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaCatalog
+import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
+import `in`.rahulja.vision202020.domain.timer.sessionKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

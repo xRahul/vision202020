@@ -1,10 +1,10 @@
 package `in`.rahulja.vision202020.domain
 
-import `in`.rahulja.vision202020.data.AppThemeMode
-import `in`.rahulja.vision202020.data.EnforcementMode
-import `in`.rahulja.vision202020.data.PreferenceLimits
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.data.VibrationIntensity
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.PreferenceLimits
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

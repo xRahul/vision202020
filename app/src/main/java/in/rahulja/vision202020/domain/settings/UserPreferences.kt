@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.data
+package `in`.rahulja.vision202020.domain.settings
 
 enum class AppThemeMode {
     LIGHT,

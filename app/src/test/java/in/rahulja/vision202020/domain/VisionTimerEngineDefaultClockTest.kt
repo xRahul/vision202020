@@ -1,7 +1,8 @@
 package `in`.rahulja.vision202020.domain
-
 import android.os.SystemClock
-import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

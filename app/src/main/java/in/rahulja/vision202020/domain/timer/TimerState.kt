@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.domain
+package `in`.rahulja.vision202020.domain.timer
 
 enum class PauseReason {
     NONE,

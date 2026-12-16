@@ -1,11 +1,11 @@
 package `in`.rahulja.vision202020.ui
 
 import android.util.Log
-import `in`.rahulja.vision202020.data.AppThemeMode
-import `in`.rahulja.vision202020.data.EnforcementMode
 import `in`.rahulja.vision202020.data.PreferencesRepository
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.data.VibrationIntensity
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
 import `in`.rahulja.vision202020.ui.main.MainViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify

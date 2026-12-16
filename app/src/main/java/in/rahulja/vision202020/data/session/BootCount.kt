@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.data
+package `in`.rahulja.vision202020.data.session
 
 import android.content.Context
 import android.provider.Settings

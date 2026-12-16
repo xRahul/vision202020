@@ -7,7 +7,7 @@ import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot

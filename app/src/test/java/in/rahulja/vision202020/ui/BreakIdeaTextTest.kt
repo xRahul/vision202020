@@ -2,7 +2,7 @@ package `in`.rahulja.vision202020.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.domain.BreakIdeaCatalog
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaCatalog
 import `in`.rahulja.vision202020.ui.breakui.BreakIdeaText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

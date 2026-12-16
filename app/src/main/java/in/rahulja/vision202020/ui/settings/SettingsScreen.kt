@@ -56,11 +56,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.rahulja.vision202020.R
-import `in`.rahulja.vision202020.data.AppThemeMode
-import `in`.rahulja.vision202020.data.EnforcementMode
-import `in`.rahulja.vision202020.data.PreferenceLimits
-import `in`.rahulja.vision202020.data.UserPreferences
-import `in`.rahulja.vision202020.data.VibrationIntensity
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.PreferenceLimits
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
 import `in`.rahulja.vision202020.ui.about.AboutLibrariesActivity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow

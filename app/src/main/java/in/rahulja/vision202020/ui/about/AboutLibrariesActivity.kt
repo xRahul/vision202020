@@ -15,10 +15,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
 import com.mikepenz.aboutlibraries.ui.compose.produceLibraries
 import `in`.rahulja.vision202020.R
-import `in`.rahulja.vision202020.data.AppThemeMode
 import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.UserPreferences
 import `in`.rahulja.vision202020.data.dataStore
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
 import `in`.rahulja.vision202020.ui.theme.VisionTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch

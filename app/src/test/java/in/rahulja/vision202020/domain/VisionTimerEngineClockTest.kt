@@ -1,7 +1,10 @@
 package `in`.rahulja.vision202020.domain
-
-import `in`.rahulja.vision202020.data.EnforcementMode
-import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.domain.settings.EnforcementMode
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.VisionTimerEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -190,7 +193,7 @@ class VisionTimerEngineClockTest {
         engine.tickSecond()
 
         val before = engine.state.value as TimerStatus.Working
-        engine.updatePreferences(prefs.copy(soundEnabled = false, appTheme = `in`.rahulja.vision202020.data.AppThemeMode.LIGHT))
+        engine.updatePreferences(prefs.copy(soundEnabled = false, appTheme = `in`.rahulja.vision202020.domain.settings.AppThemeMode.LIGHT))
         val after = engine.state.value as TimerStatus.Working
 
         assertEquals(before.deadlineTimestampMs, after.deadlineTimestampMs)

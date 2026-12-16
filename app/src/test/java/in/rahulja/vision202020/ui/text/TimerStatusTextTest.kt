@@ -2,8 +2,8 @@ package `in`.rahulja.vision202020.ui.text
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.domain.PauseReason
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith

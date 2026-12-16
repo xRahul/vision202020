@@ -10,7 +10,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import androidx.annotation.RequiresApi
-import `in`.rahulja.vision202020.data.VibrationIntensity
+import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
 import kotlin.math.roundToLong
 
 internal enum class VibrationEvent {

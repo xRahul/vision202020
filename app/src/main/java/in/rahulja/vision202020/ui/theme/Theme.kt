@@ -9,7 +9,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.glance.material3.ColorProviders
-import `in`.rahulja.vision202020.data.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 
 internal val LightColorScheme = lightColorScheme(
     primary = SkyBlueDark,

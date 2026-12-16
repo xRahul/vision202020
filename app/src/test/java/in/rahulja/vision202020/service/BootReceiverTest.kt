@@ -7,12 +7,12 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
-import `in`.rahulja.vision202020.data.SessionStore
 import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.data.sessionDataStore
-import `in`.rahulja.vision202020.domain.PauseReason
-import `in`.rahulja.vision202020.domain.SessionSnapshot
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.data.session.SessionStore
+import `in`.rahulja.vision202020.data.session.sessionDataStore
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
+import `in`.rahulja.vision202020.domain.timer.PauseReason
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

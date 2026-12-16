@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.domain
+package `in`.rahulja.vision202020.domain.timer
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

@@ -3,7 +3,7 @@ package `in`.rahulja.vision202020.ui
 import android.content.Intent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import `in`.rahulja.vision202020.data.AppThemeMode
+import `in`.rahulja.vision202020.domain.settings.AppThemeMode
 import `in`.rahulja.vision202020.ui.about.AboutLibrariesActivity
 import org.junit.Assert.assertNotNull
 import org.junit.Test

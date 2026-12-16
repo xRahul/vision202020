@@ -1,7 +1,9 @@
-package `in`.rahulja.vision202020.domain
+package `in`.rahulja.vision202020.domain.timer
 
 import android.os.SystemClock
-import `in`.rahulja.vision202020.data.UserPreferences
+import `in`.rahulja.vision202020.domain.ideas.BreakIdeaPicker
+import `in`.rahulja.vision202020.domain.settings.UserPreferences
+import `in`.rahulja.vision202020.domain.snapshot.SessionSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

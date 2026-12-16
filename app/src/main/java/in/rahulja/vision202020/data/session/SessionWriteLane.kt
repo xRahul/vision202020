@@ -1,4 +1,4 @@
-package `in`.rahulja.vision202020.data
+package `in`.rahulja.vision202020.data.session
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

@@ -1,7 +1,7 @@
 package `in`.rahulja.vision202020.service
 
 import android.os.VibrationEffect
-import `in`.rahulja.vision202020.data.VibrationIntensity
+import `in`.rahulja.vision202020.domain.settings.VibrationIntensity
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

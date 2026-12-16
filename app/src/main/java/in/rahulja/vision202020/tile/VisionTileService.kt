@@ -13,7 +13,7 @@ import android.util.Log
 import `in`.rahulja.vision202020.R
 import `in`.rahulja.vision202020.data.PreferencesRepositoryImpl
 import `in`.rahulja.vision202020.data.dataStore
-import `in`.rahulja.vision202020.domain.TimerStatus
+import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.service.NotificationHelper
 import `in`.rahulja.vision202020.service.VisionTimerService
 import `in`.rahulja.vision202020.service.runCatchingCancellable
