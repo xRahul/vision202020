@@ -87,6 +87,7 @@ class NotificationHelper(private val context: Context, private val targets: Noti
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setSilent(!preferences.soundEnabled)
             .setOnlyAlertOnce(true)
+            .setContentIntent(targets.breakPendingIntent())
             .setFullScreenIntent(targets.breakPendingIntent(), true)
             .setAutoCancel(true)
             // Posted once per break; the system counts down, so no per-second reposts.

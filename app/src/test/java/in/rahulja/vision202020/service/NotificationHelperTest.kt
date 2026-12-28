@@ -10,6 +10,7 @@ import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.platform.notification.NotificationHelper
+import `in`.rahulja.vision202020.ui.breakui.BreakActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -17,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class NotificationHelperTest {
@@ -148,6 +150,16 @@ class NotificationHelperTest {
         assertEquals("Step away and rest your eyes.", notification.extras.getString("android.subText"))
         val titles = notification.actions.map { it.title.toString() }
         assertEquals(listOf("Snooze 5m"), titles)
+    }
+
+    @Test
+    fun breakAlertOpensBreakScreenWhenTapped() {
+        notificationHelper.createChannels()
+        val notification = notificationHelper.buildBreakAlertNotification(breakStatus, UserPreferences())
+        val contentIntent = notification.contentIntent
+        assertNotNull("break alert must have a tap destination", contentIntent)
+        val saved = shadowOf(contentIntent).savedIntent
+        assertEquals(BreakActivity::class.java.name, saved.component?.className)
     }
 
     @Test
