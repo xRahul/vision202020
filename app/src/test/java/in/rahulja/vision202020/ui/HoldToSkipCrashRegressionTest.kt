@@ -5,6 +5,8 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -65,19 +67,56 @@ class HoldToSkipCrashRegressionTest {
             }
         }
 
+        composeRule.mainClock.autoAdvance = false
         val holdNode = composeRule.onNodeWithContentDescription("Hold 2s to Skip")
         val cancelPoint = holdNode.fetchSemanticsNode().boundsInRoot.center
         cancelX = cancelPoint.x
         cancelY = cancelPoint.y
         holdNode.performTouchInput { down(center) }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
         // The press must be live before the timeout can matter.
         composeRule.onNodeWithText("Keep holding\u2026").assertExists()
 
         // Hold past the 2s timeout. Pointer input coroutines run on the test scheduler's virtual
-        // clock, so advance it instead of sleeping.
+        // clock, so advance it instead of sleeping. The progress animation must not auto-advance
+        // waitForIdle straight to the timeout.
         composeRule.mainClock.advanceTimeBy(2_100)
-
         assertEquals("hold must skip exactly once", 1, skipCount)
     }
+
+    @Test
+    fun holdShowsProgressOutsideTheButton() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            VisionTheme {
+                BreakScreenContent(
+                    remainingSeconds = 18,
+                    totalSeconds = 20,
+                    strictMode = true,
+                    onSkip = {},
+                    onSnooze = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        val progressNode = composeRule.onNodeWithContentDescription("Hold progress")
+        progressNode.assertExists()
+        assertEquals(0f, progressNode.progressValue())
+
+        composeRule.onNodeWithContentDescription("Hold 2s to Skip")
+            .performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(600)
+        val halfway = progressNode.progressValue()
+        assert(halfway > 0f && halfway < 1f) { "expected partial hold progress, got $halfway" }
+
+        composeRule.onNodeWithContentDescription("Hold 2s to Skip")
+            .performTouchInput { cancel() }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(50)
+        assertEquals(0f, progressNode.progressValue())
+    }
+
+    private fun androidx.compose.ui.test.SemanticsNodeInteraction.progressValue(): Float =
+        fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
 }

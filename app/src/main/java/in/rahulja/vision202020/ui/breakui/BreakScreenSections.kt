@@ -1,5 +1,7 @@
 package `in`.rahulja.vision202020.ui.breakui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -48,6 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +59,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -382,7 +387,14 @@ internal fun BreakActionButtons(
     val currentOnSkip by rememberUpdatedState(onSkip)
     val currentOnHoldingChanged by rememberUpdatedState(onHoldingChanged)
     val holdSkipLabel = stringResource(R.string.break_hold_skip)
+    val holdProgressLabel = stringResource(R.string.break_hold_progress)
     val skipActionLabel = stringResource(R.string.break_skip_action)
+    val requiresHold = BreakActionPolicy.requiresHoldToSkip(strictMode)
+    val holdProgress by animateFloatAsState(
+        targetValue = if (isHoldingToSkip) 1f else 0f,
+        animationSpec = tween(durationMillis = if (isHoldingToSkip) HOLD_TO_SKIP_MS.toInt() else 0),
+        label = "holdToSkipProgress"
+    )
     var confirmingSkip by remember { mutableStateOf(false) }
     var pendingSkip by remember { mutableStateOf(false) }
 
@@ -408,88 +420,113 @@ internal fun BreakActionButtons(
         return
     }
 
-    Row(
+    Column(
         modifier = modifier,
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        OutlinedButton(
-            onClick = onSnooze,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFCBD5E1)),
-            modifier = Modifier.height(48.dp)
-        ) {
+        if (requiresHold) {
+            // Kept above the button so the user's thumb cannot hide the hold feedback.
             Text(
-                text = stringResource(R.string.break_snooze, snoozeMinutes),
-                fontSize = 14.sp
+                text = if (isHoldingToSkip) stringResource(R.string.break_keep_holding) else "",
+                color = Color(0xFFCBD5E1),
+                fontSize = 12.sp,
+                modifier = Modifier.height(18.dp)
             )
-        }
-
-        Spacer(modifier = Modifier.width(16.dp))
-
-        if (BreakActionPolicy.requiresHoldToSkip(strictMode)) {
             Box(
                 modifier = Modifier
-                    .height(48.dp)
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = holdSkipLabel
-                        // A two-second hold is not possible with TalkBack; the click action opens
-                        // the confirmation (the custom action below stays as a redundant path).
-                        onClick {
-                            confirmingSkip = true
-                            true
-                        }
-                        customActions = listOf(
-                            CustomAccessibilityAction(skipActionLabel) {
-                                confirmingSkip = true
-                                true
-                            }
-                        )
+                    .width(180.dp)
+                    .height(6.dp)
+                    .background(Color(0xFF334155), RoundedCornerShape(3.dp))
+                    .semantics {
+                        contentDescription = holdProgressLabel
+                        progressBarRangeInfo = ProgressBarRangeInfo(holdProgress, 0f..1f)
                     }
-                    .background(
-                        color = if (isHoldingToSkip) Color(0xFFEF4444) else Color(0xFF334155),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown()
-                            currentOnHoldingChanged(true)
-                            val released = withTimeoutOrNull(HOLD_TO_SKIP_MS) {
-                                waitForUpOrCancellation()
-                                true
-                            }
-                            currentOnHoldingChanged(false)
-                            // Timeout expired while still pressed: a real 2s hold.
-                            if (released == null) pendingSkip = true
-                        }
-                    }
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = if (isHoldingToSkip) {
-                        stringResource(R.string.break_keep_holding)
-                    } else {
-                        holdSkipLabel
-                    },
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(holdProgress)
+                        .height(6.dp)
+                        .background(Color(0xFF38BDF8), RoundedCornerShape(3.dp))
                 )
             }
-        } else {
-            Button(
-                onClick = onSkip,
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = onSnooze,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFCBD5E1)),
                 modifier = Modifier.height(48.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.break_skip),
-                    fontSize = 14.sp,
-                    color = Color.White
+                    text = stringResource(R.string.break_snooze, snoozeMinutes),
+                    fontSize = 14.sp
                 )
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            if (requiresHold) {
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = holdSkipLabel
+                            // A two-second hold is not possible with TalkBack; the click action opens
+                            // the confirmation (the custom action below stays as a redundant path).
+                            onClick {
+                                confirmingSkip = true
+                                true
+                            }
+                            customActions = listOf(
+                                CustomAccessibilityAction(skipActionLabel) {
+                                    confirmingSkip = true
+                                    true
+                                }
+                            )
+                        }
+                        .background(
+                            color = if (isHoldingToSkip) Color(0xFFEF4444) else Color(0xFF334155),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown()
+                                currentOnHoldingChanged(true)
+                                val released = withTimeoutOrNull(HOLD_TO_SKIP_MS) {
+                                    waitForUpOrCancellation()
+                                    true
+                                }
+                                currentOnHoldingChanged(false)
+                                // Timeout expired while still pressed: a real 2s hold.
+                                if (released == null) pendingSkip = true
+                            }
+                        }
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = holdSkipLabel,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onSkip,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.break_skip),
+                        fontSize = 14.sp,
+                        color = Color.White
+                    )
+                }
             }
         }
     }
