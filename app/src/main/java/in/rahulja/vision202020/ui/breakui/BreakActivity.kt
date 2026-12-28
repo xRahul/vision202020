@@ -71,7 +71,7 @@ class BreakActivity : ComponentActivity() {
                 if (shortRes != null) stringResource(shortRes) else null
             }
 
-            VisionTheme(appTheme = preferences.appTheme) {
+            VisionTheme(appTheme = preferences.appTheme, darkSystemBars = true) {
                 BreakScreenContent(
                     remainingSeconds = remainingSec,
                     totalSeconds = totalSec,

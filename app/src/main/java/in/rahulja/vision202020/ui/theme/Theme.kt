@@ -53,7 +53,7 @@ val VisionGlanceColorProviders = ColorProviders(
 )
 
 @Composable
-fun VisionTheme(appTheme: AppThemeMode = AppThemeMode.OLED_BLACK, content: @Composable () -> Unit) {
+fun VisionTheme(appTheme: AppThemeMode = AppThemeMode.OLED_BLACK, darkSystemBars: Boolean = false, content: @Composable () -> Unit) {
     val colorScheme = when (appTheme) {
         AppThemeMode.LIGHT -> LightColorScheme
         AppThemeMode.DARK -> DarkColorScheme
@@ -66,7 +66,7 @@ fun VisionTheme(appTheme: AppThemeMode = AppThemeMode.OLED_BLACK, content: @Comp
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val insetsController = WindowCompat.getInsetsController(window, view)
-                val isLight = appTheme == AppThemeMode.LIGHT
+                val isLight = appTheme == AppThemeMode.LIGHT && !darkSystemBars
                 insetsController.isAppearanceLightStatusBars = isLight
                 insetsController.isAppearanceLightNavigationBars = isLight
             }

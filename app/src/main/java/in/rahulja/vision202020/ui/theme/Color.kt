@@ -4,8 +4,9 @@ import androidx.compose.ui.graphics.Color
 
 // Shared Accent Colors
 val SkyBluePrimary = Color(0xFF38BDF8)
-val SkyBlueDark = Color(0xFF0284C7)
-val AlertRed = Color(0xFFEF4444)
+val SkyBlueDark = Color(0xFF0369A1)
+val AlertRed = Color(0xFFDC2626)
+val BreakMutedText = Color(0xFF94A3B8)
 
 // Light Palette
 val LightBackground = Color(0xFFF8FAFC)

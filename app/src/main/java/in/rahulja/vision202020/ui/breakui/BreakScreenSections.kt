@@ -30,7 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,6 +72,9 @@ import `in`.rahulja.vision202020.domain.policy.BreakActionPolicy
 import `in`.rahulja.vision202020.domain.timer.BreakKind
 import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.ui.spokenTimeRemaining
+import `in`.rahulja.vision202020.ui.theme.AlertRed
+import `in`.rahulja.vision202020.ui.theme.BreakMutedText
+import `in`.rahulja.vision202020.ui.theme.SkyBluePrimary
 import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
@@ -117,7 +119,7 @@ internal fun BreakScreenLandscapeContent(
                 Icon(
                     imageVector = Icons.Default.Visibility,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = SkyBluePrimary,
                     modifier = Modifier.size(32.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -204,7 +206,7 @@ internal fun BreakScreenPortraitContent(
         Icon(
             imageVector = Icons.Default.Visibility,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = SkyBluePrimary,
             modifier = Modifier.size(48.dp)
         )
 
@@ -333,7 +335,7 @@ internal fun BreakCountdownCircle(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                            SkyBluePrimary.copy(alpha = 0.25f),
                             Color.Transparent
                         )
                     ),
@@ -344,7 +346,7 @@ internal fun BreakCountdownCircle(
         CircularProgressIndicator(
             progress = { progress },
             modifier = Modifier.size(indicatorSize),
-            color = MaterialTheme.colorScheme.primary,
+            color = SkyBluePrimary,
             trackColor = Color(0xFF334155),
             strokeWidth = 8.dp
         )
@@ -368,7 +370,7 @@ internal fun BreakCountdownCircle(
             Text(
                 text = stringResource(if (kind.isLong) R.string.break_remaining else R.string.break_seconds),
                 fontSize = 14.sp,
-                color = Color(0xFF64748B)
+                color = BreakMutedText
             )
         }
     }
@@ -488,7 +490,7 @@ internal fun BreakActionButtons(
                             )
                         }
                         .background(
-                            color = if (isHoldingToSkip) Color(0xFFEF4444) else Color(0xFF334155),
+                            color = if (isHoldingToSkip) AlertRed else Color(0xFF334155),
                             shape = RoundedCornerShape(12.dp)
                         )
                         .pointerInput(Unit) {

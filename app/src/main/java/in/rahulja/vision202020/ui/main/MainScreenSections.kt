@@ -50,6 +50,7 @@ import `in`.rahulja.vision202020.domain.timer.PauseReason
 import `in`.rahulja.vision202020.domain.timer.TimeFormatter
 import `in`.rahulja.vision202020.domain.timer.TimerStatus
 import `in`.rahulja.vision202020.ui.spokenTimeRemaining
+import `in`.rahulja.vision202020.ui.theme.AlertRed
 
 @Composable
 internal fun ModeBadge(modifier: Modifier = Modifier) {
@@ -306,7 +307,7 @@ internal fun TimerActionControls(
                         Icon(
                             imageVector = Icons.Default.Stop,
                             contentDescription = stringResource(R.string.cd_stop),
-                            tint = Color(0xFFEF4444)
+                            tint = AlertRed
                         )
                     }
                 }
@@ -316,7 +317,7 @@ internal fun TimerActionControls(
                 Button(
                     onClick = onStop,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                 ) {
                     Text(
