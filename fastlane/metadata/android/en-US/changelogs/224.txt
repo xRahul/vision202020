@@ -1,0 +1,4 @@
+- meet WCAG contrast and keep break bars dark in light theme
+- open break screen when break alert is tapped
+- show visible progress during hold-to-skip
+- refresh restored state from persisted deadlines
