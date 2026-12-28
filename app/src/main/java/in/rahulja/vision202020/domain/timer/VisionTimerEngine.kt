@@ -77,8 +77,11 @@ class VisionTimerEngine(
         shortBreakCount = snapshot.shortBreaksSinceLongBreak
         ideaDeck.restoreLastShortIdeaId(snapshot.lastShortIdeaId)
         ideaDeck.restoreLastLongIdeaId(snapshot.lastLongIdeaId)
-        _state.value = snapshot.status
+        _state.value = snapshot.status.refreshedFromClock(timeProvider())
     }
+
+    /** Settles deadlines that expired while the process was dead using the restored rules. */
+    fun reconcileRestoredState() = advance(audible = false)
 
     fun pause() {
         val current = _state.value
@@ -361,6 +364,36 @@ class VisionTimerEngine(
         }
     }
 
+    private fun TimerStatus.refreshedFromClock(now: Long): TimerStatus = when (this) {
+        is TimerStatus.Working -> {
+            if (pauseReason != PauseReason.NONE) {
+                this
+            } else {
+                val remainingMs = (deadlineTimestampMs - now).coerceAtLeast(0L)
+                val remaining = ceilSeconds(remainingMs).coerceAtMost(totalSeconds)
+                val elapsed = (totalSeconds - remaining).coerceAtLeast(0)
+                if (remaining != remainingSeconds || elapsed != elapsedSeconds) {
+                    copy(remainingSeconds = remaining, elapsedSeconds = elapsed)
+                } else {
+                    this
+                }
+            }
+        }
+
+        is TimerStatus.RestBreak -> {
+            val elapsedSec = ((now - breakStartedTimestampMs) / 1000L).coerceAtLeast(0L).toInt()
+            val remaining = (totalSeconds - elapsedSec).coerceAtLeast(0)
+            if (remaining != remainingSeconds) copy(remainingSeconds = remaining) else this
+        }
+
+        is TimerStatus.Snoozed -> {
+            val remainingMs = (deadlineTimestampMs - now).coerceAtLeast(0L)
+            val remaining = ceilSeconds(remainingMs).coerceAtMost(totalSeconds)
+            if (remaining != remainingSeconds) copy(remainingSeconds = remaining) else this
+        }
+
+        is TimerStatus.Idle -> this
+    }
     private fun workTotalSeconds(): Int = rules.workTotalSeconds
 
     private fun freshWorking(pauseReason: PauseReason): TimerStatus.Working {

@@ -129,6 +129,49 @@ class VisionTimerEngineClockTest {
     }
 
     @Test
+    fun `restore refreshes working remaining from persisted deadline without waiting for a tick`() {
+        val first = engine()
+        first.start()
+        val snapshot = SessionSnapshot(first.state.value, first.isSessionActive, 1, first.screenOffAtMs)
+        fakeTime.advanceSeconds(100)
+        val restored = VisionTimerEngine(prefs, timeProvider = { fakeTime.currentMillis })
+        restored.restore(snapshot)
+        val state = restored.state.value as TimerStatus.Working
+        assertEquals(1100, state.remainingSeconds)
+        assertEquals(100, state.elapsedSeconds)
+    }
+
+    @Test
+    fun `restore refreshes rest break remaining from started timestamp without waiting for a tick`() {
+        val first = engine()
+        first.start()
+        first.triggerBreak()
+        val snapshot = SessionSnapshot(first.state.value, first.isSessionActive, 1, first.screenOffAtMs)
+        fakeTime.advanceSeconds(5)
+        val restored = VisionTimerEngine(prefs, timeProvider = { fakeTime.currentMillis })
+        restored.restore(snapshot)
+        val state = restored.state.value as TimerStatus.RestBreak
+        assertEquals(15, state.remainingSeconds)
+    }
+
+    @Test
+    fun `reconcile after restore ends an expired rest break silently`() {
+        val first = engine()
+        first.start()
+        first.triggerBreak()
+        val snapshot = SessionSnapshot(first.state.value, first.isSessionActive, 1, first.screenOffAtMs)
+        fakeTime.advanceSeconds(25)
+        val restored = VisionTimerEngine(prefs, timeProvider = { fakeTime.currentMillis })
+        var audible: Boolean? = null
+        restored.onBreakCompleted = { audible = it }
+        restored.restore(snapshot)
+        assertEquals(0, (restored.state.value as TimerStatus.RestBreak).remainingSeconds)
+        restored.reconcileRestoredState()
+        assertTrue(restored.state.value is TimerStatus.Working)
+        assertEquals(false, audible)
+    }
+
+    @Test
     fun `restored expired session triggers break on first tick`() {
         val first = engine()
         first.start()

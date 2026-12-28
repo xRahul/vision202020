@@ -449,6 +449,7 @@ class TimerSessionController(
                 engine.restore(snapshot)
                 outcome.preferences?.let { currentPrefs = it }
                 engine.updatePreferences(currentPrefs)
+                engine.reconcileRestoredState()
                 if (engine.isSessionActive) snapshotWriter.save(engine.state.value)
                 syncInteractiveState()
                 if (!startForegroundServiceWithNotification()) return
